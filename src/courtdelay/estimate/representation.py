@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
@@ -305,9 +306,18 @@ def gold_path() -> Path:
     return paths.data_dir() / "review" / "representation_gold.csv"
 
 
-def pilot(per_court_year: int = 160, seed: int = 11) -> dict:
-    """Fit on a court x year subsample of rule-labelled entries (files in the gold set held
-    out), label every entry, score against the hand-read gold set if present."""
+@dataclass
+class Fit:
+    units: pl.DataFrame  # every decision (block or not) and entry, with rule labels
+    entries: pl.DataFrame  # entries with a block, labelled by rules, model and both
+    model: object
+    train: pl.DataFrame
+    gold: pl.DataFrame | None
+
+
+def fit(per_court_year: int = 160, seed: int = 11) -> Fit:
+    """Load every entry, fit the model, label everything. The text columns hold names: keep
+    them in memory (notebooks/ are committed without outputs)."""
     units = _file_key(load_units()).with_columns(
         rule=pl.col("text").map_elements(rule_label, return_dtype=pl.Utf8)
     )
@@ -328,10 +338,20 @@ def pilot(per_court_year: int = 160, seed: int = 11) -> dict:
     )
     clf = _model()
     clf.fit([_fold(t) for t in train["text"]], train["rule"].to_list())
-    found = units.filter(pl.col("block_found"))
-    probs = clf.predict_proba([_fold(t) for t in found["text"]])
+    found = classify(clf, units.filter(pl.col("block_found")))
+    return Fit(units=units, entries=found, model=clf, train=train, gold=gold)
+
+
+def classify(clf, entries: pl.DataFrame) -> pl.DataFrame:
+    """Add model_label, model_prob and the combined label (rules first, model for the rest) to
+    a frame with a text column. Works on any text, e.g. pl.DataFrame({"text": ["..."]})."""
+    if "rule" not in entries.columns:
+        entries = entries.with_columns(
+            rule=pl.col("text").map_elements(rule_label, return_dtype=pl.Utf8)
+        )
+    probs = clf.predict_proba([_fold(t) for t in entries["text"]])
     best = probs.argmax(axis=1)
-    found = found.with_columns(
+    return entries.with_columns(
         model_label=pl.Series([clf.classes_[i] for i in best]),
         model_prob=pl.Series(probs.max(axis=1)),
     ).with_columns(
@@ -341,6 +361,25 @@ def pilot(per_court_year: int = 160, seed: int = 11) -> dict:
         .then(pl.col("model_label"))
         .otherwise(pl.lit("unknown"))
     )
+
+
+def top_features(clf, n: int = 15) -> dict[str, list[str]]:
+    """The n strongest n-grams for each class (they can include fragments of names)."""
+    import numpy as np
+
+    union, lr = clf.steps[0][1], clf.steps[1][1]
+    names = np.array(union.get_feature_names_out())
+    return {
+        c: [str(x).split("__", 1)[-1] for x in names[np.argsort(lr.coef_[i])[::-1][:n]]]
+        for i, c in enumerate(lr.classes_)
+    }
+
+
+def pilot(per_court_year: int = 160, seed: int = 11) -> dict:
+    """Fit on a court x year subsample of rule-labelled entries (files in the gold set held
+    out), label every entry, score against the hand-read gold set if present."""
+    f = fit(per_court_year, seed)
+    units, found, train, gold = f.units, f.entries, f.train, f.gold
     out = found.drop("text")
     dest = paths.processed_dir() / "s3"
     dest.mkdir(parents=True, exist_ok=True)

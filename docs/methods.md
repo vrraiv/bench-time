@@ -1076,6 +1076,10 @@ the work. A text classifier earns its place only on a harder target. Candidates 
 size or repeat-player status (how often a firm appears; the name is used only to count),
 telling sole practitioners from self-represented parties, or Tax Court agents. Any of these
 needs a fresh, larger gold sample, read by a person, before a table is built.
+Owner decision (2026-11-28): Tax Court agents come first, to be scoped with the
+practitioner. A first cut (appellant has no counsel of record, someone appeared for the
+appellant, and the appellant was not self-represented) is in
+`notebooks/representation_explore.ipynb`.
 
 **Bias statement.** Published decisions only (files decided without reasons, or settled, are
 absent). Counsel of record at decision, not at filing. Descriptive. Pilot: held back, nothing
