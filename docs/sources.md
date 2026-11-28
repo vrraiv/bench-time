@@ -130,6 +130,13 @@ request); add the real hostname once the owner confirms it.
   file, the decision's city equals the file's hearing location in 85% (649 decisions; most
   differences are nearby cities, e.g. Hamilton for Oakville, or Ottawa); for FC and FCA, the
   hearing was in the city of the filing office in 79% (3,108 decisions since 2018).
+- **Solicitors of record (added 2026-11-28, pilot).** The block after Appearances lists, for each
+  side, the firm or office on the record. `estimate/representation.py` reads it in memory and
+  keeps only a representation type per side (private, federal Crown, other public body, legal
+  aid or clinic, none). Found for 98.6% (FC), 99.7% (FCA) and 93.2% (TCC) of decisions from
+  2016. A self-represented side is usually left out of the FC/FCA block; Tax Court pages show it
+  as blank Name/Firm fields. About 2% of entries are party headings rather than counsel. Method
+  and checks: docs/methods.md, "Representation type from the counsel-of-record block".
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 

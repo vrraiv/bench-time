@@ -10,6 +10,12 @@ Held-back results (Tax Court, appeal chains, Supreme Court, pending-file counts,
 
 **Kinds of entry:** _Data_ (coverage and collection) · _Definitions_ (how a file, event or count is defined) · _Results_ · _Decision_ (by the project lead) · _Open_ (questions not yet settled).
 
+## 2026-11-28
+
+- _Data_: A trial of a new measure: who represented each side. The closing page of Federal Court, Federal Court of Appeal and Tax Court decisions lists the firm or office on the record for each side. We now sort each listing into a private firm, the federal government's lawyers, another public body (a province, city, commission or board), legal aid or a community clinic, or no lawyer at all. Fixed rules handle most listings. A small statistical model, trained on the listings the rules handle, decides the rest. Only the type is kept, never a name.
+- _Definitions_: Checked by reading a sample of 200 listings by hand. The model clearly improves on the rules alone, mainly for private firms whose names do not say "law" or "LLP". The check was done by one reader and the rules were adjusted using the same sample, so a fresh sample is needed before anything is used. Two weak points: a few listings are the name of a party rather than its lawyer, and a person's name with a city cannot be told apart, from this listing alone, from a lawyer practising alone or a party acting for itself.
+- _Open_: In the Federal Courts, a party with no lawyer on the record is almost always the party recorded as representing itself at the hearing. In the Tax Court, many more appellants have no lawyer on the record than appear on their own. Our reading is that many are represented by an agent, such as an accountant, who is not a lawyer of record; this needs confirming with the practitioner. The measure is not published.
+
 ## 2026-11-25
 
 - _Data_: Published decisions of the Federal Court, Federal Court of Appeal and Tax Court end with a page of labelled details, which we now read (a tip from an outside lawyer who has researched Federal Court timing). It records whether a hearing was held by videoconference, whether the decision is a judgment or an order, whether the Federal Court of Appeal gave it from the bench, when reasons followed, and the date the decision was signed. That date matches the decision date we already used; the page does not record when a file ended, which still comes from the court files. Names on the page are not kept. Nothing published changes yet.

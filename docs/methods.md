@@ -982,3 +982,76 @@ stops. For the 243, comparing S10 entries dated up to S4's scrape date:
    are published only as anonymous distributions.
 
 All linked tables are per-file or per-decision and stay in `data/processed/`.
+
+## Representation type from the counsel-of-record block (S3, pilot 2026-11-28)
+
+**Question.** Who represented each side: a private firm, the federal Crown, another public body,
+legal aid or a clinic, or no one. This is an access-to-justice measure, and it gives strata for
+the delay tables later.
+
+**Data.** Federal Court, FCA and Tax Court decisions from 2016 (A2AJ cache, no new requests).
+The closing page ends with a "Solicitors of record" / "Counsel of record" block. It was found
+for 98% of decisions: 37,821 side entries from 18,993 decisions. FC and FCA pages give the
+firm or office and then "For the Applicant". Tax Court pages give "For the Appellant:" first,
+with Name/Firm fields left blank when the party had no counsel. Text is read in memory only.
+`data/processed/s3/representation_pilot.parquet` holds citation, side, position and labels,
+and no names. The fitted model is not saved, because its vocabulary contains names.
+
+**Labels.**
+- `private`: firm or sole practitioner; immigration consultants are included.
+- `gov_federal`: Attorney General / Department of Justice Canada, PPSC, CRA.
+- `other_public`: provincial or municipal government; agencies, commissions, boards and
+  regulators with their own counsel.
+- `legal_aid_clinic`: legal aid, community clinics, public-interest non-profits.
+- `self_or_none`: blank entry or "on his own behalf".
+- `not_counsel`: a party heading the layout put in the counsel slot.
+- `unknown`.
+
+**Method.**
+1. Seed rules (`estimate/representation.py`, `rule_label`) decide 93% of entries.
+2. A tf-idf logistic regression (character 2-5 grams plus word 1-2 grams, balanced classes)
+   decides the rest. It is trained on a court x year subsample of rule-labelled entries
+   (5,204), with files in the gold set held out, and is used only where the rules say
+   `unknown` and its probability is at least 0.6.
+3. Run with `uv run --group nlp courtdelay pilot-representation`. scikit-learn is an optional
+   dependency group.
+
+**Evaluation.**
+- 200 entries were hand-read by Claude: one annotator, not yet checked by the owner or the
+  practitioner. They were drawn by rule-label stratum, with entries the rules could not label
+  oversampled. Keys and labels are in `data/review/representation_gold.csv` (gitignored).
+- Accuracy is weighted back to the population by stratum, with a bootstrap 95% CI, over
+  entries with a definite gold label:
+  - rules alone: 94.7% [92.4, 96.4];
+  - rules plus model: 99.2% [98.4, 99.7].
+- The rule changes after the first scoring (party headings, the "own behalf" line of the
+  other side) were informed by this same gold set, so these figures are optimistic. A fresh
+  gold sample is needed before any table is used.
+
+**Known limits.**
+- About 2% of entries are party headings (`not_counsel`). The rules catch most of them, but
+  the model labels about half of the remainder "private".
+- About 2% are a bare personal name with a city. The block alone cannot tell a sole
+  practitioner from a party acting for itself. The model calls most of them private, so the
+  private share may be slightly too high.
+- Small classes (legal aid, other public bodies) had about 40 training entries each.
+
+**Check against the Appearances block.** A self-represented party's side is usually missing
+from the FC/FCA block altogether. So the decision-level flag "first party had no counsel of
+record" counts a missing first-side entry as well as a blank one. Compared with the
+self-represented flag from Appearances (`counsel_counts`), the two rates and their agreement are:
+
+| Court | No counsel of record | Self-represented at hearing | Agreement |
+|---|---|---|---|
+| FC | 11.3% | 10.5% | 97% |
+| FCA | 25.2% | 21.0% | 92% |
+| TCC | 46.2% | 30.1% | 80% |
+
+The Tax Court gap is expected rather than an error. Informal-procedure appellants may appear
+through an agent who is not counsel of record, so "no counsel of record" and "appeared on
+one's own behalf" are different measures there. That reading needs confirming with the
+practitioner.
+
+**Bias statement.** Published decisions only (files decided without reasons, or settled, are
+absent). Counsel of record at decision, not at filing. Descriptive. Pilot: held back, nothing
+in `site/src/data`.
