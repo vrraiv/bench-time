@@ -133,8 +133,8 @@ request); add the real hostname once the owner confirms it.
 - **Solicitors of record (added 2026-11-28, pilot).** The block after Appearances lists, for each
   side, the firm or office on the record. `estimate/representation.py` reads it in memory and
   keeps only a representation type per side (private, federal Crown, other public body, legal
-  aid or clinic, none). Found for 98.6% (FC), 99.7% (FCA) and 93.2% (TCC) of decisions from
-  2016. A self-represented side is usually left out of the FC/FCA block; Tax Court pages show it
+  aid or clinic, none). Found for 98.6% (FC), 99.6% (FCA) and 93.1% (TCC) of decisions from
+  2016 (all read from English text). A self-represented side is usually left out of the FC/FCA block; Tax Court pages show it
   as blank Name/Firm fields. About 2% of entries are party headings rather than counsel. Method
   and checks: docs/methods.md, "Representation type from the counsel-of-record block".
 

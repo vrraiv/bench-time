@@ -1014,43 +1014,68 @@ and no names. The fitted model is not saved, because its vocabulary contains nam
    (5,204), with files in the gold set held out, and is used only where the rules say
    `unknown` and its probability is at least 0.6.
 3. Run with `uv run --group nlp courtdelay pilot-representation`. scikit-learn is an optional
-   dependency group.
+   dependency group. Metrics, including parse rates per court-year, go to
+   `data/processed/s3/representation_pilot_metrics.json`.
 
 **Evaluation.**
-- 200 entries were hand-read by Claude: one annotator, not yet checked by the owner or the
-  practitioner. They were drawn by rule-label stratum, with entries the rules could not label
-  oversampled. Keys and labels are in `data/review/representation_gold.csv` (gitignored).
-- Accuracy is weighted back to the population by stratum, with a bootstrap 95% CI, over
-  entries with a definite gold label:
-  - rules alone: 94.7% [92.4, 96.4];
-  - rules plus model: 99.2% [98.4, 99.7].
-- The rule changes after the first scoring (party headings, the "own behalf" line of the
-  other side) were informed by this same gold set, so these figures are optimistic. A fresh
-  gold sample is needed before any table is used.
+- 200 entries were hand-read by Claude (the AI assistant): not yet checked by the owner or
+  the practitioner. They were drawn by rule-label stratum, with entries the rules could not
+  label oversampled (39 definite entries in that stratum). Keys and labels are in
+  `data/review/representation_gold.csv` (gitignored).
+- Accuracy is computed over entries with a definite gold label and weighted back to the
+  population by stratum. Two uncertainty measures are given:
+  - a bootstrap that resamples within strata;
+  - a conservative bound that puts every stratum at its Wilson 95% lower bound. This matters
+    because the two largest strata (private, federal Crown) showed no errors in 40 and 25
+    entries, so the bootstrap cannot vary there.
+
+| System | Weighted accuracy | Bootstrap 95% | Conservative bound | Rule-unknown stratum |
+|---|---|---|---|---|
+| Rules alone | 94.7% | 94.2–95.0 | 83.7% | 0 / 39 |
+| Rules, else "private" | 99.1% | 98.5–99.6 | 87.4% | 35 / 39 |
+| Rules plus model | 99.2% | 98.6–99.7 | 87.6% | 36 / 39 |
+
+- **The model adds little over a default.** Of the 2,779 entries the rules leave unlabelled,
+  the model calls 2,681 private, 72 unknown and only 26 anything else. On this gold set it
+  is no better than labelling every leftover entry private.
+- The errors that remain come from the rules: 4 of 21 in the other-public stratum and 2 of 20
+  in legal aid. An example is an "Immigration Law Centre" that is a private firm.
+- The rule changes made after the first scoring (party headings, the other side's "own
+  behalf" line) were informed by this same gold set, so all figures are optimistic.
 
 **Known limits.**
-- About 2% of entries are party headings (`not_counsel`). The rules catch most of them, but
-  the model labels about half of the remainder "private".
+- About 2% of entries are party headings (`not_counsel`). The rules catch most of them;
+  either fallback calls about half of the remainder private.
 - About 2% are a bare personal name with a city. The block alone cannot tell a sole
-  practitioner from a party acting for itself. The model calls most of them private, so the
+  practitioner from a party acting for itself. Both fallbacks call them private, so the
   private share may be slightly too high.
-- Small classes (legal aid, other public bodies) had about 40 training entries each.
+- An entry whose side was not detected is 4% of FC entries and 7% of FCA entries (2016-2026,
+  falling over time), and almost none at the Tax Court.
+- All decisions from 2016 have English text (originals or translations), so the French
+  fallback was never used.
 
 **Check against the Appearances block.** A self-represented party's side is usually missing
 from the FC/FCA block altogether. So the decision-level flag "first party had no counsel of
-record" counts a missing first-side entry as well as a blank one. Compared with the
-self-represented flag from Appearances (`counsel_counts`), the two rates and their agreement are:
+record" counts a missing first-side entry as well as a blank one. Decisions where some entry's
+side was not detected and no first-side entry exists are left undecided (FC 146, FCA 68,
+TCC 8). Compared with the self-represented flag from Appearances (`counsel_counts`):
 
-| Court | No counsel of record | Self-represented at hearing | Agreement |
-|---|---|---|---|
-| FC | 11.3% | 10.5% | 97% |
-| FCA | 25.2% | 21.0% | 92% |
-| TCC | 46.2% | 30.1% | 80% |
+| Court | Decisions | No counsel of record | Self-represented at hearing | Agreement |
+|---|---|---|---|---|
+| FC | 14,335 | 10.4% | 10.1% | 97% |
+| FCA | 2,236 | 22.9% | 20.1% | 94% |
+| TCC | 1,523 | 46.0% | 30.2% | 80% |
 
 The Tax Court gap is expected rather than an error. Informal-procedure appellants may appear
 through an agent who is not counsel of record, so "no counsel of record" and "appeared on
 one's own behalf" are different measures there. That reading needs confirming with the
 practitioner.
+
+**What this means for the pilot.** The block is regular enough that rules do almost all of
+the work. A text classifier earns its place only on a harder target. Candidates are firm
+size or repeat-player status (how often a firm appears; the name is used only to count),
+telling sole practitioners from self-represented parties, or Tax Court agents. Any of these
+needs a fresh, larger gold sample, read by a person, before a table is built.
 
 **Bias statement.** Published decisions only (files decided without reasons, or settled, are
 absent). Counsel of record at decision, not at filing. Descriptive. Pilot: held back, nothing

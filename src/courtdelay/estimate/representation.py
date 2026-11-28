@@ -237,23 +237,28 @@ def load_units(courts: list[str] | None = None, since: int = SINCE) -> pl.DataFr
                     pl.col("unofficial_text_en").str.slice(-PAGE_CHARS),
                     pl.col("unofficial_text_fr").str.slice(-PAGE_CHARS),
                 ).alias("page"),
+                pl.when(pl.col("unofficial_text_en").is_not_null())
+                .then(pl.lit("en"))
+                .otherwise(pl.lit("fr"))
+                .alias("lang"),
             )
             .filter(pl.col("year") >= since)
             .collect()
         )
-        for cit, yr, page in df.iter_rows():
+        for cit, yr, page, lang in df.iter_rows():
             sides = extract_sides(page)
             if sides is None:
-                rows.append((court, yr, cit, None, None, None, False))
+                rows.append((court, yr, cit, lang, None, None, None, False))
                 continue
             for k, (side, text) in enumerate(sides):
-                rows.append((court, yr, cit, k, side, text, True))
+                rows.append((court, yr, cit, lang, k, side, text, True))
     return pl.DataFrame(
         rows,
         schema={
             "court": pl.Utf8,
             "year": pl.Int32,
             "citation": pl.Utf8,
+            "lang": pl.Utf8,
             "ordinal": pl.Int32,
             "side": pl.Utf8,
             "text": pl.Utf8,
@@ -348,6 +353,10 @@ def pilot(per_court_year: int = 160, seed: int = 11) -> dict:
         "train_classes": dict(train.group_by("rule").len().iter_rows()),
         "rule_unknown_share": (found["rule"] == "unknown").mean(),
         "final_unknown_share": (found["label"] == "unknown").mean(),
+        "model_labels_on_rule_unknown": dict(
+            found.filter(pl.col("rule") == "unknown").group_by("label").len().iter_rows()
+        ),
+        "parse_rates": parse_rates(units),
     }
     report["first_party_no_counsel_vs_appearances"] = check_against_appearances(out)
     if gold is not None:
@@ -364,9 +373,38 @@ def first_party(entries: pl.DataFrame) -> pl.DataFrame:
         entries.group_by("citation", "court", "year")
         .agg(
             has_first=(pl.col("side") == "first").any(),
+            any_unknown_side=(pl.col("side") == "unknown").any(),
             first_none=((pl.col("side") == "first") & (pl.col("label") == "self_or_none")).any(),
         )
-        .with_columns(first_no_counsel=~pl.col("has_first") | pl.col("first_none"))
+        .with_columns(
+            # an entry whose side was not read may be the first party's: leave undecided
+            first_no_counsel=pl.when(~pl.col("has_first") & pl.col("any_unknown_side"))
+            .then(None)
+            .otherwise(~pl.col("has_first") | pl.col("first_none"))
+        )
+    )
+
+
+def parse_rates(units: pl.DataFrame) -> list[dict]:
+    """Per court-year and language read: block found, side not detected, rule left unknown.
+    Misses are reported, never dropped silently."""
+    dec = units.group_by("court", "year", "lang", "citation").agg(
+        block=pl.col("block_found").first(),
+        n=pl.col("ordinal").count(),
+        side_unknown=(pl.col("side") == "unknown").sum(),
+        rule_unknown=(pl.col("rule") == "unknown").sum(),
+    )
+    return (
+        dec.group_by("court", "year", "lang")
+        .agg(
+            decisions=pl.len(),
+            block_found=pl.col("block").mean(),
+            entries=pl.col("n").sum(),
+            side_unknown_share=pl.col("side_unknown").sum() / pl.col("n").sum(),
+            rule_unknown_share=pl.col("rule_unknown").sum() / pl.col("n").sum(),
+        )
+        .sort("court", "year", "lang")
+        .to_dicts()
     )
 
 
@@ -381,9 +419,11 @@ def check_against_appearances(entries: pl.DataFrame) -> dict:
     )
     d = first_party(entries).join(m, on="citation").filter(pl.col("self_represented").is_not_null())
     out = {}
-    for (court,), g in d.group_by("court"):
+    for (court,), g0 in d.group_by("court"):
+        g = g0.filter(pl.col("first_no_counsel").is_not_null())
         out[court] = {
             "n": len(g),
+            "undecided_side_not_read": len(g0) - len(g),
             "no_counsel_of_record": float(g["first_no_counsel"].mean()),
             "appearances_self_represented": float(g["self_represented"].mean()),
             "agreement": float((g["first_no_counsel"] == g["self_represented"]).mean()),
@@ -416,22 +456,59 @@ def score(found: pl.DataFrame, gold: pl.DataFrame, boot: int = 2000) -> dict:
         "weighted_share_not_counsel": float(w[truth == "not_counsel"].sum() / w.sum()),
         "weighted_share_unclear": float(w[truth == "unclear"].sum() / w.sum()),
     }
-    idx = np.where(lab)[0]
-    for name, col in (("rules", "rule"), ("rules_plus_model", "label")):
+    # the default a classifier has to beat: "private" for whatever the rules leave
+    g = g.with_columns(
+        rules_else_private=pl.when(pl.col("rule") == "unknown")
+        .then(pl.lit("private"))
+        .otherwise(pl.col("rule"))
+    )
+    strata = g["stratum"].to_numpy()
+    nc = np.isin(truth, ["not_counsel", "unclear"])
+    systems = (
+        ("rules", "rule"),
+        ("rules_else_private", "rules_else_private"),
+        ("rules_plus_model", "label"),
+    )
+    for name, col in systems:
         pred = g[col].to_numpy()
         ok = pred == truth
-
-        def acc(ix, ok=ok):
-            return float((w[ix] * ok[ix]).sum() / w[ix].sum())
-
-        bs = [acc(rng.choice(idx, len(idx))) for _ in range(boot)]
-        nc = np.isin(truth, ["not_counsel", "unclear"])
+        # population weight of definite entries in each stratum, and accuracy within it
+        per = {}
+        for s_ in np.unique(strata[lab]):
+            ix = np.where(lab & (strata == s_))[0]
+            per[s_] = (w[ix].sum(), ok[ix])
+        tot = sum(v[0] for v in per.values())
+        point = sum(v[0] * v[1].mean() for v in per.values()) / tot
+        # bootstrap within strata (stratum sizes fixed by design)
+        bs = [
+            sum(v[0] * rng.choice(v[1], len(v[1])).mean() for v in per.values()) / tot
+            for _ in range(boot)
+        ]
+        # conservative: every stratum at its Wilson 95% lower bound, so a stratum with no
+        # errors in a few dozen gold entries still counts as uncertain
+        cons = sum(v[0] * _wilson_lower(int(v[1].sum()), len(v[1])) for v in per.values()) / tot
+        unk = lab & (strata == "unknown")
         res[name] = {
-            "weighted_accuracy": acc(idx),
-            "ci95": [float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))],
-            "raw_accuracy": float(ok[idx].mean()),
+            "weighted_accuracy": float(point),
+            "ci95_stratified_bootstrap": [
+                float(np.percentile(bs, 2.5)),
+                float(np.percentile(bs, 97.5)),
+            ],
+            "conservative_lower_bound": float(cons),
+            "errors_by_stratum": {str(k): [int((~v[1]).sum()), len(v[1])] for k, v in per.items()},
+            "rule_unknown_stratum_correct": [int(ok[unk].sum()), int(unk.sum())],
+            "raw_accuracy": float(ok[lab].mean()),
             "not_counsel_or_unclear_left_unknown": float(
                 np.isin(pred[nc], ["unknown", "not_counsel"]).mean()
             ),
         }
     return res
+
+
+def _wilson_lower(k: int, n: int, z: float = 1.96) -> float:
+    if n == 0:
+        return 0.0
+    p = k / n
+    centre = p + z * z / (2 * n)
+    spread = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5)
+    return (centre - spread) / (1 + z * z / n)
