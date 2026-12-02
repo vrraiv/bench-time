@@ -161,6 +161,8 @@ def test_active_status_overrides_motion_judgment():
     assert row["discontinuance_date"] is None
     assert s12.classify("Notice of Withdrawal/Discontinuance") == "discontinuance"
     assert s12.classify("Notice of Withdrawal of Intervention") != "discontinuance"
+    assert s12.classify("Notice of Withdrawal re: Cost") != "discontinuance"
+    assert s12.classify("Notice of Withdrawal  (Acknowledgment)") == "discontinuance"
     assert s12.classify("Judgment/Order remailed") != "judgment"
     assert s12.classify("Judgment with Reasons") == "judgment"
     assert s12.classify("Held in Abeyance denied") != "abeyance"

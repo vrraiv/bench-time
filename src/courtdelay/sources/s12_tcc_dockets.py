@@ -136,11 +136,13 @@ ENTRY_TYPES: list[tuple[str, re.Pattern]] = [
     ("notice_of_appeal", re.compile(r"^notice of appeal\b", re.I)),
     ("reply", re.compile(r"^(?:amended )?reply to (?:the )?notice of appeal", re.I)),
     # withdrawal of the appeal itself, not of a motion, an intervention, a bill of costs or part
-    # of the appeal
+    # of the appeal. "Notice of Withdrawal re: Cost" withdraws a bill of costs after the appeal
+    # has ended (15 entries, each after a judgment, discontinuance or closed file; 2026-12-01).
     (
         "discontinuance",
         re.compile(
-            r"^notice of withdrawal(?!.* of intervention)|^withdrawal accepted|discontinu"
+            r"^notice of withdrawal(?!.* of intervention)(?!.*\bre:? *costs?\b)"
+            r"|^withdrawal accepted|discontinu"
             r"|d[ée]sistement",
             re.I,
         ),

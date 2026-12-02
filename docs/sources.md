@@ -425,9 +425,18 @@ terms, two site maps, one case page); nothing parsed or stored beyond the cache.
   files are skipped as in the parser. They record that a costs step took place, not who was
   awarded costs or how much. Saved as `data/processed/s12/cost_entries.parquet`
   (`estimate/costs.py`).
-- **Found while doing this, not yet fixed:** "Notice of withdrawal re: cost" (15 entries, the
-  withdrawal of a bill of costs) is typed `discontinuance` by `ENTRY_TYPES`, like a withdrawal
-  of the appeal. Its effect on discontinuance dates has not been measured.
+- **"Notice of withdrawal re: cost" no longer typed `discontinuance` (fixed 2026-12-01).**
+  Checked on all 15 entries (15 files) before changing the rule: each comes after the appeal
+  had already ended (a judgment, a discontinuance or a closed file earlier in the same file),
+  follows a bill of costs, a costs letter or an appointment to assess costs, and is paired
+  with "Acknowledgment of Withdrawal of Bill Costs" within days. It withdraws the bill of
+  costs, not the appeal. Effect, measured by re-parsing the same cached files before and
+  after: 6 of the 15 files lose a wrong `discontinuance_date` (they ended by judgment or a
+  bare outcome entry and had never been discontinued); the other 9 keep theirs, from a real
+  earlier discontinuance. `final_disposition_date` changes in none of the 15, because every
+  one had an earlier end event, so the duration tables are unaffected; the discontinued
+  share falls by 6 files in about 29,800. The other label variants typed `discontinuance`
+  were not re-read in this pass.
 
 ---
 

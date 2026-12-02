@@ -122,3 +122,36 @@ def test_french_and_procedure():
     assert c.procedure_of("2019-1(IT)APP") == "application"
     assert c.procedure_of("2019-1(IT)G, 2019-2(IT)I") == "mixed"
     assert c.procedure_of(None) == "unknown"
+
+
+def test_split_outcome_and_summary_tables():
+    import polars as pl
+
+    split = c.read_decision(
+        _doc(
+            "The appeal numbered 2012-1(IT)G is allowed. The appeals numbered 2012-2(IT)G and "
+            "2012-3(IT)G are dismissed, with costs."
+        )
+    )
+    assert split["outcome"] == "split"
+    d = pl.DataFrame(
+        {
+            "procedure": ["general"] * 4 + ["informal"] * 2,
+            "year": [2020] * 6,
+            "kind": ["judgment"] * 3 + ["costs_ruling"] + ["judgment"] * 2,
+            "outcome": ["lost", "lost", "won", None, "lost", "lost"],
+            "direction": ["respondent", "respondent", "appellant", "appellant", "none", "silent"],
+            "amount": [None, 1000.0, None, 50000.0, None, None],
+        },
+        schema_overrides={"amount": pl.Float64, "year": pl.Int32},
+    )
+    t = c.summary_tables(d)
+    assert "citation" not in t.columns and t["bias_statement"].null_count() == 0
+    g = t.filter((pl.col("table") == "direction") & (pl.col("procedure") == "General"))
+    assert g["n"].sum() == 4 and set(g["n_total"]) == {4}
+    crown = g.filter(pl.col("category") == "Costs to the Crown").row(0, named=True)
+    assert crown["share"] == 0.5 and crown["share_lo"] < 0.5 < crown["share_hi"]
+    res = t.filter((pl.col("table") == "result") & (pl.col("group") == "Appeal dismissed"))
+    assert set(res["n_total"]) == {2}
+    amt = t.filter(pl.col("table") == "amount")
+    assert sorted(amt["median"].to_list()) == [1000.0, 50000.0]

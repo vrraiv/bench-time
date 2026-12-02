@@ -1087,6 +1087,30 @@ in `site/src/data`.
 
 ## Costs in Tax Court decisions (S3, pilot 2026-12-01)
 
+**Review-page table (added 2026-12-01, held back).** `s3_tcc_costs_pilot` is one long table of
+aggregates built from the pilot labels (`costs.summary_tables`): direction by procedure;
+"no costs" and "silent" by year; direction by result of the appeal for General Procedure
+judgments; amounts as two populations (quartiles and n only, no maximum); and the two checks.
+Each share $\hat{p} = k/n$ carries a Wilson 95% interval,
+
+$$\frac{\hat{p} + z^2/2n \pm z\sqrt{\hat{p}(1-\hat{p})/n + z^2/4n^2}}{1 + z^2/n}, \quad z = 1.96,$$
+
+which, unlike $\hat{p} \pm z\sqrt{\hat{p}(1-\hat{p})/n}$, stays inside $[0, 1]$ and keeps a
+non-zero width at $k = 0$ (for $k = 0$, $n = 74$ the upper limit is $z^2/(n + z^2) = 4.9\%$,
+where the simple formula gives 0). The interval is sampling error only; it does not include
+reading error, which the held-out check puts at about one decision in twenty for direction.
+For the result-of-appeal table, a judgment that disposes of several appeals differently
+(some allowed, some dismissed) is a separate row, "several appeals, decided differently",
+rather than being filed under its first appeal; this was added after reading the 26 General
+Procedure judgments first shown as "allowed, costs to the Crown", which were split judgments
+of this kind, appeals allowed only in part or to the extent conceded, or motions. The result
+of the appeal has not been scored against a hand-read sample.
+
+**Reading sheet for a person.** `costs.reading_sheet("test")` writes a blank sheet for the 60
+held-out decisions (citation, the decision link the source gives, procedure, empty columns
+with fixed choices, a key) to the gitignored review folder. It shows no label from the rules
+or from the AI reading.
+
 **Question.** When the Tax Court decides a case with reasons, who is ordered to pay costs, on
 what basis, and how much. Costs are part of what a contested appeal costs a taxpayer, and the
 "left to later submissions" cases add a step after judgment that the delay tables do not see.

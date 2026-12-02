@@ -495,6 +495,11 @@ def read_decision(text: str | None) -> dict:
     main = next((o for o in outcomes if o[0] != "motion"), outcomes[0] if outcomes else None)
     if main:
         row["outcome_subject"], row["outcome"] = main
+        # several appeals decided differently in one judgment ("2012-1 is allowed ... 2012-2
+        # to 2012-6 are dismissed"): neither side simply won
+        results = {o[1] for o in outcomes if o[0] != "motion"}
+        if "lost" in results and results & {"won", "part"}:
+            row["outcome"] = "split"
     title = b["title"] or ""
     costs_only = bool(COSTS_TITLE_RE.search(title)) or (
         bool(
@@ -907,3 +912,265 @@ def pilot() -> dict:
     }
     (dest / "costs_pilot_metrics.json").write_text(json.dumps(report, indent=2, default=str))
     return report
+
+
+# -- table for the results-under-review page -----------------------------------------------------
+
+PROCEDURE_LABELS = {
+    "general": "General",
+    "informal": "Informal",
+    "ei_cpp_oas": "EI, CPP and OAS",
+    "application": "Application",
+}
+DIRECTION_LABELS = {
+    "respondent": "Costs to the Crown",
+    "appellant": "Costs to the taxpayer",
+    "none": "No costs ordered",
+    "silent": "Judgment silent on costs",
+    "deferred": "Left to later submissions",
+}
+OTHER_LABEL = "Mixed, in the cause or not read"
+RESULT_LABELS = {
+    "lost": "Appeal dismissed",
+    "won": "Appeal allowed, wholly or in part",
+    "part": "Appeal allowed, wholly or in part",
+    "split": "Several appeals, decided differently",
+}
+BIAS = (
+    "Published Tax Court decisions with reasons, 2016 on (A2AJ texts): files that end by consent "
+    "or withdrawal are absent, and so are their costs terms. Costs as ordered in the formal "
+    "judgment, read by fixed rules; not costs as finally agreed, taxed or paid. Shares are by "
+    "procedure because the costs rules differ. Pilot: direction checked on 60 held-out decisions "
+    "read by the AI assistant, not yet by a person; amounts are only those the Court fixed."
+)
+SUMMARY_SCHEMA = {
+    "table": pl.Utf8,
+    "procedure": pl.Utf8,
+    "group": pl.Utf8,
+    "year": pl.Int32,
+    "category": pl.Utf8,
+    "n": pl.Int64,
+    "n_total": pl.Int64,
+    "share": pl.Float64,
+    "share_lo": pl.Float64,
+    "share_hi": pl.Float64,
+    "p25": pl.Float64,
+    "median": pl.Float64,
+    "p75": pl.Float64,
+}
+
+
+def _shares(df: pl.DataFrame, table: str, by: dict, cats: list[str]) -> list[dict]:
+    total = df.height
+    counts = dict(df.group_by("category").len().iter_rows())
+    rows = []
+    for cat in cats:
+        k = counts.get(cat, 0)
+        lo, hi = _wilson(k, total)
+        rows.append(
+            {
+                "table": table,
+                **by,
+                "category": cat,
+                "n": k,
+                "n_total": total,
+                "share": k / total if total else None,
+                "share_lo": lo,
+                "share_hi": hi,
+            }
+        )
+    return rows
+
+
+def summary_tables(d: pl.DataFrame, metrics: dict | None = None) -> pl.DataFrame:
+    """Aggregates for the held-back review page, one long table: `direction` (by procedure),
+    `none_silent_by_year`, `result` (General Procedure judgments by result of the appeal),
+    `amount` (two populations, quartiles only) and `check` (accuracy and internal agreement).
+    Intervals are Wilson 95% intervals on the share. No citation, name or per-decision row."""
+    d = d.filter(pl.col("direction").is_not_null()).with_columns(
+        pl.col("direction").replace_strict(DIRECTION_LABELS, default=OTHER_LABEL).alias("category")
+    )
+    cats = [*DIRECTION_LABELS.values(), OTHER_LABEL]
+    rows: list[dict] = []
+    for proc, label in PROCEDURE_LABELS.items():
+        x = d.filter(pl.col("procedure") == proc)
+        rows += _shares(x, "direction", {"procedure": label}, cats)
+        if proc in ("general", "informal"):
+            for (year,), g in sorted(x.group_by("year"), key=lambda kv: kv[0]):
+                rows += _shares(
+                    g,
+                    "none_silent_by_year",
+                    {"procedure": label, "year": year},
+                    ["No costs ordered", "Judgment silent on costs"],
+                )
+    j = d.filter(
+        (pl.col("procedure") == "general")
+        & (pl.col("kind") == "judgment")
+        & pl.col("outcome").is_in(list(RESULT_LABELS))
+    ).with_columns(pl.col("outcome").replace_strict(RESULT_LABELS).alias("result"))
+    for result in dict.fromkeys(RESULT_LABELS.values()):
+        rows += _shares(
+            j.filter(pl.col("result") == result),
+            "result",
+            {"procedure": "General", "group": result},
+            cats,
+        )
+    a = d.filter(pl.col("amount").is_not_null()).with_columns(
+        pl.when(pl.col("kind") == "costs_ruling")
+        .then(pl.lit("Fixed in a separate costs ruling"))
+        .otherwise(pl.lit("Fixed in the judgment or order itself"))
+        .alias("group")
+    )
+    n_awards = d.filter(pl.col("direction").is_in([*AWARDS, "mixed"])).height
+    for (group,), g in sorted(a.group_by("group"), key=lambda kv: kv[0], reverse=True):
+        rows.append(
+            {
+                "table": "amount",
+                "group": group,
+                "n": g.height,
+                "n_total": n_awards,
+                "share": g.height / n_awards if n_awards else None,
+                "p25": g["amount"].quantile(0.25, "nearest"),
+                "median": g["amount"].median(),
+                "p75": g["amount"].quantile(0.75, "nearest"),
+            }
+        )
+    if metrics:
+        g = (metrics.get("gold_test") or {}).get("by_field", {}).get("direction")
+        if g:
+            rows.append(
+                {
+                    "table": "check",
+                    "category": "Direction right, held-out sample (share weighted by procedure)",
+                    "n": g["correct"],
+                    "n_total": metrics["gold_test"]["n"],
+                    "share": g["accuracy_weighted"],
+                    "share_lo": g["wilson_95"][0],
+                    "share_hi": g["wilson_95"][1],
+                }
+            )
+        b = metrics.get("judgment_block_vs_closing")
+        if b and b["n_both_speak"]:
+            lo, hi = _wilson(b["agree"], b["n_both_speak"])
+            rows.append(
+                {
+                    "table": "check",
+                    "category": "Formal judgment and closing paragraph agree",
+                    "n": b["agree"],
+                    "n_total": b["n_both_speak"],
+                    "share": b["agree"] / b["n_both_speak"],
+                    "share_lo": lo,
+                    "share_hi": hi,
+                }
+            )
+    out = pl.DataFrame(rows, schema=SUMMARY_SCHEMA)
+    return out.with_columns(pl.lit(BIAS).alias("bias_statement"))
+
+
+# -- blank reading sheet for a person --------------------------------------------------------------
+
+SHEET_COLUMNS = {
+    "direction": [
+        "taxpayer",
+        "Crown",
+        "none (says no costs)",
+        "silent",
+        "left to later",
+        "mixed",
+        "in the cause",
+        "other",
+    ],
+    "basis": ["tariff", "lump sum", "elevated", "not stated", "n/a"],
+    "kind": ["judgment", "order", "costs ruling"],
+}
+SHEET_KEY = [
+    ("What to read", "The formal judgment or order at the top of the decision, then the reasons."),
+    ("direction", "Who is to receive costs under this decision as a whole."),
+    ("  taxpayer / Crown", "Costs awarded to the appellant (or applicant) / to the respondent."),
+    ("  none", "The decision says in words that there are no costs, or each side bears its own."),
+    ("  silent", "Costs are not mentioned at all."),
+    ("  left to later", "The parties are to agree or make submissions; no award yet."),
+    ("  mixed", "Costs go to different sides on different parts (appeal and motion, say)."),
+    ("  in the cause", "Costs to follow the result of the appeal."),
+    ("basis", "Tariff; a lump sum or fixed amount; elevated (solicitor-client, substantial "),
+    ("", "indemnity, above tariff); not stated; n/a where there is no award."),
+    ("kind", "Judgment on the appeal or application; order on a motion; ruling on costs alone."),
+    ("amount", "The dollar figure for costs if the Court fixed one, otherwise blank."),
+    ("amount left open", "Yes where costs are awarded but the figure is left to be agreed/taxed."),
+    ("", ""),
+    ("Two conventions we used", "Please say in the notes column where you would read otherwise."),
+    (
+        "1",
+        "Where the formal judgment and the reasons differ on costs, the formal judgment governs.",
+    ),
+    ("2", "'The Court cannot order costs' (as in some EI/CPP decisions) is recorded as none."),
+    ("", ""),
+    ("Please", "Fill the sheet from the decision alone. Your reading is compared with the "),
+    ("", "computer's afterwards; neither it nor any earlier reading is shown here."),
+]
+
+
+def reading_sheet(name: str = "test") -> Path:
+    """A blank sheet for a person to read the sample `name`: citation, the link the source gives
+    for the decision, procedure and empty columns with fixed choices. Carries no label from the
+    rules or from the earlier AI reading. Written to the gitignored review folder: it lists
+    individual decisions, so it stays out of the repository and the site."""
+    from courtdelay.sources.s3_a2aj_decisions import _parquet_for
+
+    path, _ = _parquet_for("TCC")
+    links = pl.read_parquet(
+        path, columns=["citation_en", "citation_fr", "url_en", "url_fr"]
+    ).select(
+        pl.coalesce("citation_en", "citation_fr").alias("citation"),
+        pl.coalesce("url_en", "url_fr").alias("link"),
+    )
+    s = pl.read_csv(review_dir() / f"costs_sample_{name}.csv").join(
+        links, on="citation", how="left"
+    )
+    s = s.sort("citation")
+    head = ["no", "citation", "link", "procedure", *SHEET_COLUMNS, "amount", "amount left open"]
+    head.append("notes")
+    rows = [
+        [i, r["citation"], r["link"], PROCEDURE_LABELS.get(r["stratum"], "Other")]
+        for i, r in enumerate(s.iter_rows(named=True), 1)
+    ]
+    out = review_dir() / f"costs_reading_sheet_{name}.xlsx"
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+        from openpyxl.worksheet.datavalidation import DataValidation
+    except ImportError:
+        out = out.with_suffix(".csv")
+        blank = [""] * (len(head) - 4)
+        pl.DataFrame([r + blank for r in rows], schema=head, orient="row").write_csv(out)
+        return out
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Decisions"
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for r in rows:
+        ws.append(r)
+        if r[2]:
+            ws.cell(row=ws.max_row, column=3).hyperlink = r[2]
+    last = len(rows) + 1
+    for col, choices in SHEET_COLUMNS.items():
+        letter = ws.cell(row=1, column=head.index(col) + 1).column_letter
+        dv = DataValidation(type="list", formula1='"' + ",".join(choices) + '"', allow_blank=True)
+        ws.add_data_validation(dv)
+        dv.add(f"{letter}2:{letter}{last}")
+    letter = ws.cell(row=1, column=head.index("amount left open") + 1).column_letter
+    dv = DataValidation(type="list", formula1='"yes,no"', allow_blank=True)
+    ws.add_data_validation(dv)
+    dv.add(f"{letter}2:{letter}{last}")
+    for letter, width in zip("ABCDEFGHIJ", (5, 16, 48, 16, 22, 14, 14, 12, 16, 50), strict=True):
+        ws.column_dimensions[letter].width = width
+    ws.freeze_panes = "C2"
+    key = wb.create_sheet("Key")
+    for a, b in SHEET_KEY:
+        key.append([a, b])
+    key.column_dimensions["A"].width = 26
+    key.column_dimensions["B"].width = 100
+    wb.save(out)
+    return out

@@ -155,6 +155,88 @@ display(Inputs.table(tccMix.filter(d => ["General", "Informal"].includes(d.proce
 <div class="chart-note"><p>Share of each year's files with any sitting on record, and with a sitting read as the trial, at any time up to the date we read the file. Recent years are incomplete.</p>
 <p><strong>Coverage note.</strong> From about 19 to 23 November 2026 the Tax Court's public file list returned only about 4,700 of its 29,700 files. It was complete again on 24 November, apparently after a site update. Our census was not affected: it keeps every file the court has ever listed.</p></div>
 
+## Tax Court: who is ordered to pay costs (trial measure)
+
+```js
+const costs = FileAttachment("review-data/s3_tcc_costs_pilot.csv").csv({typed: true});
+```
+
+```js
+const costCats = ["Costs to the Crown", "Costs to the taxpayer", "No costs ordered", "Judgment silent on costs", "Left to later submissions", "Mixed, in the cause or not read"];
+const costProcs = ["General", "Informal", "EI, CPP and OAS", "Application"];
+const costDir = costs.filter(d => d.table === "direction");
+const costN = new Map(costDir.map(d => [d.procedure, d.n_total]));
+display(Plot.plot({
+  marginLeft: 190,
+  x: {label: "share of published decisions (%)", percent: true},
+  y: {label: null, domain: costProcs, tickFormat: p => `${p} (${costN.get(p)})`},
+  color: {legend: true, domain: costCats},
+  marks: [
+    Plot.barX(costDir, {x: "share", y: "procedure", fill: "category", order: costCats, tip: {channels: {decisions: "n", "95% interval, low": "share_lo", "95% interval, high": "share_hi"}}})
+  ]
+}));
+```
+
+```js
+display(Inputs.table(costDir, {
+  columns: ["procedure", "category", "n", "share", "share_lo", "share_hi"],
+  header: {procedure: "Procedure", category: "Costs in the formal judgment", n: "Decisions", share: "Share", share_lo: "95% low", share_hi: "95% high"},
+  format: {share: d3.format(".0%"), share_lo: d3.format(".0%"), share_hi: d3.format(".0%")},
+  layout: "auto"
+}));
+```
+
+```js
+const costCheck = costs.filter(d => d.table === "check");
+const costVintage = costs[0].vintage instanceof Date ? d3.utcFormat("%-d %B %Y")(costs[0].vintage) : costs[0].vintage;
+```
+
+<div class="chart-note"><p><span class="status">New 1 December 2026 · not yet read by a person</span> <strong>What this is.</strong> For each Tax Court decision published with reasons since 2016 (number in brackets), what the formal judgment or order at the top of the decision says about costs. It is read by fixed rules from decision texts we already hold (texts as of ${costVintage}); where the formal judgment says nothing, the closing paragraph of the reasons is read instead.</p>
+<ul>
+<li><strong>Read each procedure on its own.</strong> The court's rules on costs differ: in the General Procedure the judge decides; in the Informal Procedure the Crown can be awarded costs only where the appellant unduly delayed the appeal, and the statute singles out an appellant who wins more than half of the amount in issue; the employment insurance and pension rules have no general costs provision. A single overall figure would mostly reflect the mix of cases.</li>
+<li><strong>"No costs ordered" and "silent" belong together.</strong> A judgment that does not mention costs awards none. Judgments have become more explicit over time (next chart), so a rise in one is partly a fall in the other.</li>
+<li><strong>What is left out.</strong> Most Tax Court files end by consent or withdrawal without reasons, and what was agreed about costs there is not visible. Costs as ordered at judgment are not costs as finally agreed, assessed or paid. Intervals are 95% Wilson intervals on each share.</li>
+<li><strong>How well the reading works.</strong> ${costCheck.map(d => `${d.category}: ${d.n} of ${d.n_total} (${d3.format(".0%")(d.share)}; 95% interval ${d3.format(".0%")(d.share_lo)} to ${d3.format(".0%")(d.share_hi)})`).join(". ")}. The sample of 60 was set aside before the reading rules were finalised and was read by the AI assistant; a blank reading sheet has been prepared so that a person can read the same 60 independently. Whether a decision is a judgment, an order or a ruling on costs alone is read less reliably than the direction of costs.</li>
+</ul></div>
+
+```js
+const costYear = costs.filter(d => d.table === "none_silent_by_year");
+display(Plot.plot({
+  y: {label: "share of the year's decisions (%)", grid: true, percent: true}, x: {label: "decision year", tickFormat: "d"},
+  color: {legend: true, domain: ["No costs ordered", "Judgment silent on costs"]},
+  fx: {label: null, domain: ["General", "Informal"]},
+  marks: [
+    Plot.lineY(costYear, {fx: "procedure", x: "year", y: "share", stroke: "category"}),
+    Plot.dot(costYear, {fx: "procedure", x: "year", y: "share", stroke: "category", tip: {channels: {decisions: "n", "of": "n_total"}}})
+  ]
+}));
+```
+
+<div class="chart-note"><p>Decisions that order no costs in words, and decisions whose judgment is silent, by year. The two are best added together: the wording of judgments changed over the period more than the outcomes did.</p></div>
+
+```js
+display(Inputs.table(costs.filter(d => d.table === "result"), {
+  columns: ["group", "n_total", "category", "n", "share", "share_lo", "share_hi"],
+  header: {group: "Result of the appeal", n_total: "Judgments", category: "Costs in the formal judgment", n: "Decisions", share: "Share", share_lo: "95% low", share_hi: "95% high"},
+  format: {share: d3.format(".0%"), share_lo: d3.format(".0%"), share_hi: d3.format(".0%")},
+  layout: "auto"
+}));
+```
+
+<div class="chart-note"><p><strong>General Procedure judgments, by the result of the appeal.</strong> "Allowed" includes appeals allowed only in part or only to the extent the Crown conceded; where the Crown was awarded costs on an appeal that was allowed, the judgments we looked at were of that kind (the Crown had largely succeeded). Motions and rulings on costs alone are left out. The result is read from the judgment's own words and has not been checked against a hand-read sample.</p></div>
+
+```js
+display(Inputs.table(costs.filter(d => d.table === "amount"), {
+  columns: ["group", "n", "p25", "median", "p75"],
+  header: {group: "Where the court fixed an amount", n: "Decisions", p25: "Lower quartile", median: "Median", p75: "Upper quartile"},
+  format: {p25: d3.format("$,.0f"), median: d3.format("$,.0f"), p75: d3.format("$,.0f")},
+  layout: "auto"
+}));
+```
+
+<div class="chart-note"><p><strong>Amounts, where the court fixed one.</strong> In most awards the judgment sets no figure: the amount follows the court's tariff or is left for the two sides to agree, and what they agree is not published. The amounts we can see are of two kinds and should not be combined: small sums the judge fixes in the judgment or order itself, and sums fixed in a separate ruling after the two sides could not agree, which are the disputed and larger cases. Neither stands for costs in general. The figure is the first amount tied to costs in the award; disbursements and tax stated separately are not added. Thirty amounts drawn at random were checked and all were the costs figure; whether amounts are being missed has not been tested. Some rulings on costs alone are still counted with orders.</p>
+<p><strong>The court's own files</strong> say little about costs: about 230 of some 29,800 files record a bill of costs, an appointment to assess costs or letters about costs, without saying who was awarded what.</p></div>
+
 ## Appeal chains: from filing in the court below to the end of the appeal
 
 ```js

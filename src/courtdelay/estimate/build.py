@@ -270,6 +270,26 @@ def build_s3(derived: Path, site: Path) -> None:
     _write(
         reserve_time.written_share_by_court_year(meta), "s3_coverage_by_court_year", derived, site
     )
+    build_costs(derived, site, meta)
+
+
+def build_costs(derived: Path, site: Path, meta: pl.DataFrame) -> None:
+    """Costs in Tax Court decisions (pilot): aggregates from the labels that
+    `courtdelay pilot-costs` wrote. Held back with the other Tax Court tables. Skipped when the
+    pilot has not been run on this machine; the build does not read decision texts itself."""
+    from courtdelay.estimate import costs
+
+    labels = paths.processed_dir() / "s3" / "costs_pilot.parquet"
+    if not labels.exists():
+        log.info("build: costs pilot labels not found, table skipped")
+        return
+    metrics_path = labels.with_name("costs_pilot_metrics.json")
+    metrics = json.loads(metrics_path.read_text()) if metrics_path.exists() else None
+    vintage = meta.filter(pl.col("court") == "TCC")["fetched_at"].max()
+    t = costs.summary_tables(pl.read_parquet(labels), metrics).with_columns(
+        pl.lit(str(vintage)[:10]).alias("vintage")
+    )
+    _write(t, "s3_tcc_costs_pilot", derived, site, publish=False)
 
 
 def build_s4(derived: Path, site: Path) -> None:
