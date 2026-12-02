@@ -160,12 +160,17 @@ request); add the real hostname once the owner confirms it.
   label, and for SST the division, the form of hearing and the result line. No names. Counts and
   parse rates: RPD 6,729 (2002–2020; file number 97.9%, hearing date 86.7%), RAD 14,216
   (2013–2025; 99.8%; hearing date 1% because the RAD decides almost all appeals on paper), RLLR
-  1,044 (2019–2024; 99.8%), SST 18,118 (2013–2026; 98.5%; hearing date 37%). Selection: these are
-  the decisions the IRB and the SST chose to publish, not all their decisions (RPD stops in
-  2020). **Linkage to our court files is thin:** 0.6% of FC decisions cite an IRB file number
-  (0.3% one we hold); 0.6% of FCA decisions cite an SST file number and 2.9% since 2016 cite an
-  SST neutral citation. Our dockets carry no tribunal file number. So these are usable as a
-  record of the tribunals' own timing, not as text for our court files.
+  1,044 (2019–2024; 99.8%), SST 18,118 (2013–2026; 98.5%; hearing date 31%: General Division
+  55%, Appeal Division 12%). SST division comes from the file-number prefix (AD = Appeal; GE, GP,
+  GT = General), because recent citations ("2025 SST 290") no longer name it. Selection: these
+  are the decisions the IRB and the SST chose to publish, not all their decisions (RPD stops in
+  2020). **Linkage to our court files:** FC decisions rarely name the IRB file (0.6%), but **the
+  FC registry entries often do**: 82,777 of 218,639 S4 immigration dockets (38%) carry an
+  IRB-format file number, and 12,973 (5.9%; 10–16% of the 2014–2020 filing cohorts) match an
+  IRB decision we hold (RAD 6,450, RPD 6,527, RLLR 12). Exact file-number matches, not yet
+  spot-checked. In the S10 sample, 736 of 5,006 IMM files (15%) carry an IRB number. FCA:
+  0.6% of decisions cite an SST file number, 2.9% since 2016 an SST neutral citation, and 27 of
+  7,133 FCA dockets name an SST file, so SST linkage to our files is thin.
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 
@@ -480,8 +485,10 @@ to these same hosts, i.e. A2AJ is a copy of them.
   2014–2025 the sites and A2AJ (2026-11-15 snapshot, by decision date) agree to within 0–6
   decisions per court-year: FC 16,435 vs 16,421, FCA 2,682 vs 2,683, TCC 2,168 vs 2,168, SCC
   (2015–2025) 586 vs 586. The 2026 differences (FC 93, FCA 18, TCC 16, SCC 4) are the snapshot's
-  age. **Conclusion: the court sites hold no meaningful number of decisions A2AJ lacks; no crawl
-  of them is planned.** A decision page (`item/<id>/index.do?iframe=true`) carries the full
+  age. **Conclusion: for 2014–2025 the court sites hold no meaningful number of decisions A2AJ
+  lacks; no crawl of them is planned.** Not checked: 2001–2013 (about 39 more listing requests
+  on the FC, FCA and Tax Court hosts), which would cover the 2003–04 dip in S4 immigration
+  coverage; left for the owner given the SCC 403. A decision page (`item/<id>/index.do?iframe=true`) carries the full
   text in `#document-content`, if single decisions are ever needed.
 - **Why most files have no text (local check, no requests).** Share of files with at least one
   A2AJ decision citing the file number: S10 sample FC immigration 4.2% (n=4,346), FC other
@@ -495,8 +502,11 @@ to these same hosts, i.e. A2AJ is a copy of them.
   files that have text, but in only 3%, 4% and 2% of those that do not (9/321, 1/24, 26/1,258);
   most of the latter read "Judgment dated …", a judgment without reasons. About 50 gap files
   (36 mentioning reasons, 17 naming another file, i.e. reasons filed in a lead file) are possible
-  linking misses. Registry entries are almost never marked publishable (`CAN_PUBLISH_DOCUMENT =
-  Y` on 14 judgment entries), so the court-files system does not serve judgment documents.
+  linking misses. Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
+  on 4,769 of about 1.04 M S10 entries, all in FC general (T) files: mostly notices of
+  appearance, applications, statements of claim and other pleadings, some interlocutory orders;
+  judgment entries almost never. Whether and how those documents can be downloaded has not
+  been checked.
 - **`decisions.scc-csc.ca` returned HTTP 403** on its 2014 listing after 12 good requests
   (2026-12-02). The script stopped at once; no further requests have been made to that host.
   Not retried, User-Agent unchanged.

@@ -862,8 +862,13 @@ def parse_tribunal(tribunal: str, path, meta: dict) -> pl.DataFrame:
     return (
         out.with_columns(
             pl.lit(tribunal).alias("tribunal"),
-            pl.col("citation_en")
-            .map_elements(_sst_division, return_dtype=pl.Utf8)
+            # SST division: the file number's prefix (AD = Appeal Division; GE, GP, GT = General
+            # Division) decides; the citation suffix only where no file number was read
+            pl.when(pl.col("file_numbers").str.starts_with("AD"))
+            .then(pl.lit("appeal"))
+            .when(pl.col("file_numbers").str.contains(r"^G[EPT]"))
+            .then(pl.lit("general"))
+            .otherwise(pl.col("citation_en").map_elements(_sst_division, return_dtype=pl.Utf8))
             .alias("division")
             if tribunal == "SST"
             else pl.lit(tribunal).alias("division"),
