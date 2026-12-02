@@ -15,7 +15,8 @@ costs disposition from that block, clause by clause, and rolls it up to the deci
                 silent               the judgment says nothing about costs
     basis       elevated (solicitor-client, substantial indemnity), lump_sum (fixed amount),
                 tariff, unspecified
-    amount      largest dollar figure in an award clause (fees and disbursements are not summed)
+    amount      a dollar figure tied to costs wording in an award clause ("costs fixed at
+                $1,000"); fees and disbursements are not summed, tax figures are ignored
 
 A bare "with costs" names nobody; on an appeal or application the direction is inferred from
 the result (dismissed -> respondent, allowed -> appellant) and flagged `direction_inferred`.
@@ -176,12 +177,25 @@ ELEVATED_RE = re.compile(
     re.I,
 )
 LUMP_RE = re.compile(
-    r"lump[- ]sum|fixed (?:at|in the amount)|in the (?:total |all-inclusive )?amount of|"
-    r"costs? of \$|somme (?:globale|forfaitaire)|montant forfaitaire|au montant de",
+    r"lump[- ]sum|fixed costs|costs?[^.;$]{0,40}\b(?:fixed|set) (?:at|in the amount)|"
+    r"somme (?:globale|forfaitaire)|montant forfaitaire",
+    re.I,
+)
+# An amount counts only when the wording ties it to costs. A judgment clause also carries tax
+# figures ("allowed, with costs, and referred back on the basis that the loss of $304,374 ...").
+_AMT = r"(?:C?\$\s?(\d[\d,]*(?:\.\d{2})?)|(\d[\d ]*\d(?:,\d{2})?)\s?\$)"
+_TAXWORD = r"(?!basis|referred|penalt|income|credit|loss|assess|deduct|expens|renvoy)"
+COST_AMOUNT_RE = re.compile(
+    rf"(?:costs?|lump sum|indemnity|d[ée]pens)\b(?:{_TAXWORD}[^.;$]){{0,60}}?"
+    r"\b(?:of|at|in the (?:\w+[- ])?(?:amount|sum) of|equal to|totalling|de)\s+"
+    + _AMT
+    + "|"
+    + _AMT
+    + r"\s+(?:plus [^.;$]{0,30})?(?:in|for|as|of)\s+(?:total |legal |fixed |lump[- ]sum |"
+    r"party and party |substantial indemnity )?(?:costs|substantial indemnity|lump sum)",
     re.I,
 )
 TARIFF_RE = re.compile(r"tariff?\b|tarif\b", re.I)
-AMOUNT_RE = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{2})?)|(\d[\d ]*\d(?:,\d{2})?)\s?\$")
 
 
 def _fold(text: str) -> str:
@@ -189,9 +203,11 @@ def _fold(text: str) -> str:
 
 
 def _amounts(s: str) -> list[float]:
+    """Dollar figures tied to costs wording, in order of appearance."""
     out = []
-    for m in AMOUNT_RE.finditer(s):
-        en, fr = m.group(1), m.group(2)
+    for m in COST_AMOUNT_RE.finditer(s):
+        en = m.group(1) or m.group(3)
+        fr = m.group(2) or m.group(4)
         raw = en.replace(",", "") if en else re.sub(r"\s", "", fr).replace(",", ".")
         try:
             out.append(float(raw))
@@ -266,13 +282,7 @@ def classify_clause(sentence: str) -> dict | None:
             if TARIFF_RE.search(s)
             else "unspecified"
         )
-    amounts: list[float] = []
-    if award:
-        # the figure that follows the word "costs" ("with costs fixed at $1,000"), else the
-        # first one in the clause ("is awarded $700 in costs"); a judgment clause can also
-        # carry tax amounts that are not costs
-        word = COSTS_WORD_RE.search(s)
-        amounts = _amounts(s[word.end() :]) or _amounts(s)
+    amounts = _amounts(s) if award else []
     return {
         "direction": direction,
         "inferred": inferred,
@@ -329,23 +339,29 @@ _LIST_INTRO_RE = re.compile(
 )
 
 
-def operative_sentences(head: str) -> list[str]:
+def operative_sentences(head: str, recitals: list[str] | None = None) -> list[str]:
     """Sentences of the judgment block with recitals removed. A recital starts at "UPON",
     "WHEREAS" and the like and runs until an operative cue ("IT IS ORDERED", "in accordance
-    with") or a sentence that itself disposes of an appeal, application or motion."""
+    with") or a sentence that itself disposes of an appeal, application or motion. The
+    sentences left out are appended to `recitals` when a list is passed."""
     out, in_recital, lead = [], False, ""
+    dropped = recitals if recitals is not None else []
     for s in _sentences(head):
         bare = re.sub(r"^[\s(\[]*(?:\d+|[a-z]|[ivx]+)[.)\]]\s*", "", s, flags=re.I)
         if RECITAL_RE.match(bare):
             cue = OPERATIVE_CUE_RE.search(bare)
+            ordered = cue and not re.match(r"in accordance|conform", cue.group(0), re.I)
             # a recital goes on over ";" and over a colon that opens the list of relief sought
             # ("UPON motion ... for:"); a full stop or any other colon ends it
             in_recital = not (
-                (cue and not re.match(r"in accordance|conform", cue.group(0), re.I))
+                ordered
                 or bare.endswith(".")
                 or (bare.endswith(":") and not _LIST_INTRO_RE.search(bare))
             )
             lead = ""
+            dropped.append(bare[: cue.start()] if ordered else bare)
+            if ordered and not bare.endswith(":"):
+                out.append(bare[cue.start() :])  # "UPON hearing ..., IT IS ORDERED that ..."
             continue
         if in_recital:
             if OPERATIVE_CUE_RE.search(bare) or (
@@ -354,6 +370,7 @@ def operative_sentences(head: str) -> list[str]:
                 in_recital = False
             else:
                 in_recital = not bare.endswith(".")
+                dropped.append(bare)
                 continue
         if s.endswith(":"):  # "The Appellant is awarded:" belongs with the item that follows
             lead = f"{lead} {s}".strip()
@@ -447,11 +464,12 @@ def read_decision(text: str | None) -> dict:
     b = split_blocks(text)
     row["title"] = b["title"]
     head_clauses: list[dict] = []
+    recitals: list[str] = []
     outcomes: list[tuple[str, str]] = []
     if b["head"] is not None:
         row["block"] = "head" if b["marker"] else "head_no_reasons_marker"
         seen = set()
-        for s in operative_sentences(b["head"]):
+        for s in operative_sentences(b["head"], recitals):
             key = re.sub(r"\d+", "#", _fold(s).lower())
             if key in seen:
                 continue
@@ -481,7 +499,7 @@ def read_decision(text: str | None) -> dict:
     costs_only = bool(COSTS_TITLE_RE.search(title)) or (
         bool(
             COSTS_OPENING_RE.search(b["opening"] or "")
-            or COSTS_RECITAL_RE.search(re.sub(r"\s+", " ", b["head"] or ""))
+            or any(COSTS_RECITAL_RE.search(s) for s in recitals)
         )
         and not any(o[0] != "motion" for o in outcomes)
         and row["direction"] not in (None, "silent")

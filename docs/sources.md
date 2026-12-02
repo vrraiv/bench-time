@@ -141,9 +141,10 @@ request); add the real hostname once the owner confirms it.
   judgment or order, which states the costs disposition ("dismissed, without costs", "costs to
   the Respondent in accordance with the Tariff"). `estimate/costs.py` reads it in memory and
   keeps labels only (who was awarded costs as a role, basis, amount where fixed, kind of
-  decision). Read for all but 1 of 1,772 decisions from 2016 (34 from French text); the formal
-  title line is missing in about 3%, which are read from the closing paragraph. Method and
-  checks: docs/methods.md, "Costs in Tax Court decisions".
+  decision). Read for all but 1 of 1,772 decisions from 2016 (34 from French text). The formal
+  title line ("JUDGMENT", "ORDER") is not found in about 3%; where the opening block says
+  nothing about costs (about 2%) the closing paragraph of the reasons is read. Method
+  and checks: docs/methods.md, "Costs in Tax Court decisions".
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 

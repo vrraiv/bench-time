@@ -64,6 +64,14 @@ def test_basis_and_amount():
     r = c.classify_clause("The Appellant is awarded costs on a solicitor and client basis.")
     assert r["basis"] == "elevated"
     assert c.classify_clause("The Appellant shall pay $35,000 as security for costs.") is None
+    # a tax figure in the same clause is not a costs amount
+    r = c.classify_clause(
+        "The appeal is allowed, with costs, and the matter is referred back on the basis that "
+        "the Appellant is entitled to a non-capital loss of $473,241.74."
+    )
+    assert (r["direction"], r["basis"], r["amount"]) == ("appellant", "unspecified", None)
+    r = c.classify_clause("The Respondent is awarded $700 in costs for its motion.")
+    assert (r["basis"], r["amount"]) == ("lump_sum", 700.0)
 
 
 def test_recitals_are_skipped():

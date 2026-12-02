@@ -1103,8 +1103,8 @@ in memory only: outputs carry the citation and labels, and the party is a role, 
 | Field | Values |
 | --- | --- |
 | direction | appellant (taxpayer side), respondent (Crown), none ("without costs", each side bears its own), deferred (left to submissions or agreement, nothing awarded yet), in the cause, awarded but side not read, mixed (clauses disagree), unread, silent |
-| basis | elevated (solicitor-client, substantial indemnity), lump sum (an amount is fixed), tariff, unspecified |
-| amount | the dollar figure that follows the word "costs" in the award clause; fees, disbursements and tax are not added up |
+| basis | elevated (solicitor-client, substantial indemnity), lump sum (an amount tied to costs, or "lump sum" / "fixed"), tariff, unspecified |
+| amount | a dollar figure tied to costs wording in the award clause ("costs fixed at $1,000", "$700 in costs", "a lump sum of ..."); the first such figure, so fees, disbursements and tax are not added up |
 | kind | judgment on the appeal, order, or a ruling on costs alone |
 | procedure | from the docket-number suffix: General (`G`), Informal (`I`), application (`APP`), EI/CPP/OAS |
 
@@ -1125,11 +1125,13 @@ site, read 2026-12-01), so a pooled share mostly measures the mix of cases:
 - General Procedure: costs are in the Court's discretion and may go to or against the Crown
   (General Procedure Rules, s. 147); a lump sum may replace taxed costs; a written settlement
   offer that is beaten leads to substantial-indemnity costs (80% of solicitor-client costs).
-- Informal Procedure, income tax: costs may go to the appellant only where the judgment cuts
-  the amount in issue by more than half (Tax Court of Canada Act, s. 18.26), and to the
-  respondent only where the appellant unduly delayed the appeal, capped by a short fee list
-  (Informal Procedure Rules, ss. 10-11). GST informal appeals have a similar rule (Act,
-  s. 18.3009).
+- Informal Procedure, income tax: the Act gives a power to award costs "subject to the rules"
+  and names the case of an appellant whose judgment cuts the amount in issue by more than
+  half (Tax Court of Canada Act, s. 18.26; whether that is the only case for an appellant was
+  not settled from the text read). The rules allow costs to the respondent only where the
+  appellant unduly delayed the appeal, capped by a short fee list (Informal Procedure Rules,
+  ss. 10-11). GST informal appeals have a similar provision in the Act (s. 18.3009); their
+  own procedure rules were not read.
 - EI and CPP appeals: the procedure rules have no general costs provision (contempt and
   vexatious proceedings only).
 
@@ -1147,20 +1149,33 @@ count $k/n$, a rough guide only since strata are small.
 | Field | Held-out sample (n = 60) | Tuning sample (n = 42) |
 | --- | --- | --- |
 | direction | 57 correct; $\hat{A}$ = 94.6%; Wilson 95% 86% to 98% (General 28/30, Informal 17/18, other 12/12) | 42 (optimistic: rules were adjusted on it) |
-| kind | 54 correct; $\hat{A}$ = 89.5% | 41 |
-| amount | 3 of 4 before a fix made after scoring (see below) | 4 of 4 |
+| kind | 54 correct; $\hat{A}$ = 89.5% (56 after a change made after scoring, see below) | 41 |
+| amount | 3 of 4 (4 of 4 after a change made after scoring, see below) | 4 of 4 |
 
 The three direction errors on the held-out sample: a timetable for costs submissions read as
 "mixed" instead of deferred; a recital item ("costs of this motion") left as "unread" where the
 order is silent; and reasons saying costs *cannot* be ordered read as "mixed". The kind errors
 are decisions with no formal judgment block (the title is not read, 3% of decisions) and two
-judgments taken for costs rulings. The amount error was a tax figure earlier in the same
-clause; the rule now takes the figure after the word "costs". That change was made after the
-held-out sample was scored, so the amount field has no independent check yet: it rests on
-8 hand-read amounts and should be treated as the weakest field.
+judgments taken for costs rulings.
+
+**Changes made after the held-out sample was scored** (so its figures for these two fields
+are not an independent check of the current rules; direction was not affected):
+
+- *Amount.* The one amount error was a tax figure in the same clause, and the largest
+  "amounts" overall turned out to be tax figures too ("allowed, with costs, and referred back
+  on the basis that the loss of $... "). An amount is now accepted only when the wording ties
+  it to costs. Checked afterwards on 30 amounts drawn at random from the 136 found: all 30
+  are the costs figure in their clause (read by the AI assistant; Wilson 95% lower bound
+  89%). A search for award clauses with a dollar figure next to costs wording that the rule
+  left unread found none. Recall against a hand-read sample is still untested.
+- *Kind.* A costs ruling is now recognised from the title, the opening of the reasons or a
+  recital ("UPON motion ... for costs"), no longer from costs wording anywhere in the block,
+  which had misfiled judgments that invite submissions on costs. The rule is conservative:
+  some orders whose only content is a costs award are still filed as orders.
+- *Basis* has not been scored against a hand-read sample.
 
 **Internal check: judgment block against closing paragraph.** Where both state a costs
-disposition (939 decisions), they agree in 874 (93%). Most disagreements are the closing
+disposition (940 decisions), they agree in 875 (93%). Most disagreements are the closing
 paragraph being less specific (a bare "with costs", or "submissions on costs" where the formal
 judgment already names the side), not contradictions. At least one decision in the held-out
 sample has a real conflict between the two (the formal judgment says "with costs", the
@@ -1179,8 +1194,9 @@ not say who was awarded costs or how much.
 
 **What is not measured.** Costs agreed between the parties after a "30 days to agree" clause
 (the usual course) leave no published trace, so amounts are known only where the Court fixed
-them: in about one award in five, and mostly in separate costs rulings, which are the disputed
-and larger ones. Where costs were left to submissions, the later ruling is seen only if it was
+them: 136 of 733 awards, about one in five. Most of those are small sums fixed in the judgment
+or order itself; the large ones come from separate costs rulings (39 amounts), which are the
+disputed cases. The amounts are therefore two different populations and should not be pooled. Where costs were left to submissions, the later ruling is seen only if it was
 published as its own decision; the two are not yet joined. The result of the appeal
 ("allowed", "dismissed") is read from the first disposing clause and is wrong for some
 decisions with several appeals. French-only decisions (34) are read with the same rules;
