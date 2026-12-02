@@ -305,3 +305,120 @@ def scc_appeal_from_fca(
             key = (int(fm.group(1)), int(fm.group(2)))
             best = max(best, key) if best else key
     return (f"{best[0]} FCA {best[1]}", "latest_cited") if best else (None, None)
+
+
+# -- tribunal decision -> Federal Court immigration file (IRB file number in registry entries) --
+
+#: an application for leave and judicial review must be filed within 15 days of notice of the
+#: decision (60 days if the decision was made outside Canada; IRPA s. 72(2)(b)), and extensions
+#: are granted; a filing up to this many days after the tribunal decision counts as plausible
+IRB_PLAUSIBLE_MAX_DAYS = 75
+
+
+def irb_links(dockets: pl.DataFrame, tribunals: pl.DataFrame) -> pl.DataFrame:
+    """One row per Federal Court file x published IRB decision sharing an IRB file number.
+
+    ``dockets``: docket, date_filed, irb_file_numbers (';'-joined). ``tribunals``: tribunal,
+    citation_en, decision_date, file_numbers (';'-joined). ``gap_days`` = court filing date minus
+    tribunal decision date; ``status`` is ``plausible`` (0 to IRB_PLAUSIBLE_MAX_DAYS days),
+    ``filed_before_decision`` (the number names another stage or a related file) or
+    ``filed_late`` (more than IRB_PLAUSIBLE_MAX_DAYS days)."""
+    d = (
+        dockets.select("docket", "date_filed", pl.col("irb_file_numbers").str.split(";").alias("k"))
+        .explode("k")
+        .drop_nulls("k")
+    )
+    t = (
+        tribunals.select(
+            "tribunal",
+            pl.col("citation_en").alias("tribunal_citation"),
+            pl.col("decision_date").alias("tribunal_decision_date"),
+            pl.col("file_numbers").str.split(";").alias("k"),
+        )
+        .explode("k")
+        .drop_nulls("k")
+        .unique(["tribunal", "tribunal_citation", "k"])
+    )
+    j = d.join(t, on="k", how="inner").rename({"k": "irb_file"})
+    return (
+        j.with_columns(
+            (pl.col("date_filed") - pl.col("tribunal_decision_date"))
+            .dt.total_days()
+            .alias("gap_days")
+        )
+        .with_columns(
+            pl.when(pl.col("gap_days") < 0)
+            .then(pl.lit("filed_before_decision"))
+            .when(pl.col("gap_days") <= IRB_PLAUSIBLE_MAX_DAYS)
+            .then(pl.lit("plausible"))
+            .otherwise(pl.lit("filed_late"))
+            .alias("status")
+        )
+        .unique(["docket", "tribunal", "tribunal_citation"])
+        .sort("docket", "tribunal_decision_date")
+    )
+
+
+def irb_link_rates(dockets: pl.DataFrame, links: pl.DataFrame, year_col: str) -> pl.DataFrame:
+    """Per filing year: files, share naming an IRB file, share linked to a published IRB decision
+    (any status, and plausible only), by tribunal."""
+    best = links.group_by("docket").agg(
+        (pl.col("status") == "plausible").any().alias("plausible"),
+        (pl.col("tribunal") == "RAD").any().alias("rad"),
+        (pl.col("tribunal") != "RAD").any().alias("rpd"),
+    )
+    d = dockets.select("docket", year_col, "irb_file_numbers").join(best, on="docket", how="left")
+    return (
+        d.group_by(pl.col(year_col).alias("filing_year"))
+        .agg(
+            pl.len().alias("n_files"),
+            pl.col("irb_file_numbers").is_not_null().mean().alias("names_irb_file_share"),
+            pl.col("plausible").is_not_null().mean().alias("linked_share"),
+            pl.col("plausible").fill_null(False).mean().alias("linked_plausible_share"),
+            pl.col("rad").fill_null(False).sum().alias("n_linked_rad"),
+            pl.col("rpd").fill_null(False).sum().alias("n_linked_rpd"),
+        )
+        .sort("filing_year")
+    )
+
+
+# -- Supreme Court decision -> Supreme Court case file (S13) --------------------------------
+
+
+def scc_decision_case_links(meta: pl.DataFrame, cases: pl.DataFrame) -> pl.DataFrame:
+    """One row per SCC decision x case number it states, joined to the S13 case file.
+
+    ``date_agrees``: the decision date equals the case's judgment date or written-reasons date
+    (reasons given after a judgment from the bench). ``status``: ``linked``, ``out_of_frame``
+    (case numbered before the S13 frame) or ``no_case_page``."""
+    lo = int(cases["case_no"].min())
+    k = (
+        meta.filter(pl.col("court") == "SCC")
+        .select(
+            pl.col("citation_en").alias("decision_id"),
+            "decision_date",
+            pl.col("file_numbers").str.extract_all(r"\b\d{5}\b").alias("case_no"),
+        )
+        .explode("case_no")
+        .drop_nulls("case_no")
+        .with_columns(pl.col("case_no").cast(pl.Int64))
+        .unique(["decision_id", "case_no"])
+    )
+    c = cases.select(
+        "case_no", "judgment_date", "written_reasons_date", "hearing_date"
+    ).with_columns(pl.lit(True).alias("_in"))
+    j = k.join(c, on="case_no", how="left")
+    return j.with_columns(
+        pl.when(pl.col("_in"))
+        .then(pl.lit("linked"))
+        .when(pl.col("case_no") < lo)
+        .then(pl.lit("out_of_frame"))
+        .otherwise(pl.lit("no_case_page"))
+        .alias("status"),
+        (
+            (pl.col("decision_date") == pl.col("judgment_date"))
+            | (pl.col("decision_date") == pl.col("written_reasons_date"))
+        )
+        .fill_null(False)
+        .alias("date_agrees"),
+    ).drop("_in")

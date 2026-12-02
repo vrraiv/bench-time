@@ -502,24 +502,48 @@ def parse_header(text: str | None, court: str, tail: str | None = None) -> dict:
 # -- fetch / parse / validate -----------------------------------------------------------------
 
 
+DATASET_API = "https://huggingface.co/api/datasets/a2aj/canadian-case-law"
+
+
 def fetch(client: Client, courts: list[str] | None = None) -> dict[str, str]:
+    """Download each court's parquet unless the cached copy is at least as new as the dataset.
+
+    The dataset's ``lastModified`` (Hugging Face API, one small request per run) decides: a
+    cached copy fetched on or after that date is kept; otherwise a new copy is stored alongside
+    the old one under ``vintage = lastModified[:10]``. Earlier copies stay in the cache."""
+    import json
+
+    api = client.get(DATASET_API, source=SOURCE, refresh=True)
+    last_modified = json.loads(api.content)["lastModified"][:10]
     out = {}
     for court in courts or COURTS + TRIBUNALS:
-        r = client.download(HF.format(court=court), source=SOURCE)
+        path, meta = _parquet_for(court)
+        if path is not None and meta["fetched_at"][:10] >= last_modified:
+            log.info("S3 %s: cached copy of %s is current", court, meta["fetched_at"][:10])
+            out[court] = str(path)
+            continue
+        r = client.download(HF.format(court=court), source=SOURCE, vintage=last_modified)
         log.info("S3 %s: %s (%s)", court, r.path, "cached" if r.from_cache else "downloaded")
         out[court] = str(r.path)
     return out
 
 
 def _parquet_for(court: str):
+    """The most recently fetched good copy of a court's parquet (earlier vintages are kept)."""
     import json
 
     raw = paths.raw_dir(SOURCE)
+    best = None
     for mf in raw.glob("*.meta.json"):
         meta = json.loads(mf.read_text())
         if meta["url"].endswith(f"/{court}/train.parquet") and 200 <= meta["status"] < 300:
-            return raw / meta["file"], meta
-    return None, None
+            if (raw / meta["file"]).exists() and (
+                best is None or meta["fetched_at"] > best["fetched_at"]
+            ):
+                best = meta
+    if best is None:
+        return None, None
+    return raw / best["file"], best
 
 
 PARSED_SCHEMA = {

@@ -151,7 +151,10 @@ request); add the real hostname once the owner confirms it.
   tribunals (the Landlord and Tenant Board has 56,186 decisions, but only from 2025-01-08; most
   Ontario tribunals start in 2026). **Still no Ontario Superior Court or Ontario Court of
   Justice.** Our five courts grew by a few rows each since the 2026-11-15 snapshot (FC +77,
-  FCA +14, TCC +10, SCC +3, ONCA +58); the cached copies are not yet refreshed.
+  FCA +14, TCC +10, SCC +3, ONCA +58). **Refresh (2026-12-02):** `fetch()` now reads the
+  dataset's `lastModified` (one API request) and downloads a court's file again only when the
+  cached copy is older; the new copy is stored beside the old one (vintage = that date) and
+  `_parquet_for` uses the most recent.
 - **Tribunals added (owner approval 2026-12-02): RPD, RAD, RLLR, SST.** These are the
   tribunals the Federal Court (IRB) and the Federal Court of Appeal (Social Security Tribunal)
   review. Same `upstream_license` notice as the courts on every row. Derived fields only, in
@@ -171,6 +174,18 @@ request); add the real hostname once the owner confirms it.
   spot-checked. In the S10 sample, 736 of 5,006 IMM files (15%) carry an IRB number. FCA:
   0.6% of decisions cite an SST file number, 2.9% since 2016 an SST neutral citation, and 27 of
   7,133 FCA dockets name an SST file, so SST linkage to our files is thin.
+- **IRB link tables (built 2026-12-02).** S4 and S10 now keep `irb_file_numbers` (IRB numbers
+  named in the registry entries; `common/tribunal.py`). `estimate/linkage.irb_links` joins them to
+  the tribunal decisions: `data/processed/links/irb_fc_s4_docket.parquet` and
+  `irb_fc_s10_docket.parquet` (one row per court file x IRB decision), with
+  `gap_days` = court filing date minus tribunal decision date and `status` plausible (0–75 days),
+  filed_before_decision or filed_late. S4: 83,271 dockets name an IRB file; 13,045 link to a
+  published IRB decision, 11,376 plausibly (RAD 5,712 and RPD 5,673 plausible pairs; median gap
+  26 days, 10th percentile 18, consistent with the 15-day filing limit plus notice). The
+  implausible pairs (about 14%) name another stage or a related claimant's file. S10 (IMM from
+  2022): 650 files name an IRB file, 25 link (20 plausible), because the RPD set stops in 2020 and
+  the RAD set in October 2025. Rates by filing year: `link_irb_fc_{s4,s10}_match_rates`, held back
+  until a hand check of a sample of pairs.
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 
@@ -502,14 +517,29 @@ to these same hosts, i.e. A2AJ is a copy of them.
   files that have text, but in only 3%, 4% and 2% of those that do not (9/321, 1/24, 26/1,258);
   most of the latter read "Judgment dated …", a judgment without reasons. About 50 gap files
   (36 mentioning reasons, 17 naming another file, i.e. reasons filed in a lead file) are possible
-  linking misses. Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
+  linking misses. **Checked 2026-12-02 against the refreshed A2AJ texts** (53 candidates: 36
+  whose final entry mentions reasons, 17 naming another file): 12 have their reasons under a lead
+  file that has a decision; 10 are named in a decision's full text but not in the header our
+  parser reads (consolidated files, 2010–2013 mostly); 31 are not found anywhere (26 FC
+  non-immigration, 3 IMM, 2 FCA; 10 of them decided in 2025, so reasons may still be coming).
+  The first two groups (22) are linking misses the link rules could recover by following the
+  lead file and reading the full text; the 31 could be checked one by one with the FC/FCA sites'
+  file-number search (owner's call). Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
   on 4,769 of about 1.04 M S10 entries, all in FC general (T) files: mostly notices of
   appearance, applications, statements of claim and other pleadings, some interlocutory orders;
   judgment entries almost never. Whether and how those documents can be downloaded has not
   been checked.
 - **`decisions.scc-csc.ca` returned HTTP 403** on its 2014 listing after 12 good requests
   (2026-12-02). The script stopped at once; no further requests have been made to that host.
-  Not retried, User-Agent unchanged.
+  Not retried, User-Agent unchanged. **Not needed for our files (local check, 2026-12-02):** of
+  982 S13 files with a hearing, 940 had their decision in the 2026-11-15 A2AJ copy (943 after
+  the refresh); 41 had no judgment recorded on the case page, and one was decided from the bench on 2026-05-19 with reasons to follow.
+  Leave decisions are given without reasons. Owner: leave the host alone. **Link table (built
+  2026-12-02):** `links/scc_decision_case.parquet` joins each SCC decision to the S13 case page
+  by case number (957 decision x case pairs linked; 2,952 cite cases numbered before the S13
+  frame; 3 cite a case with no page); 943 of 982 heard files are linked, and the decision date
+  equals the case's judgment or written-reasons date for 94%. Rates:
+  `link_scc_decision_case_match_rates`, held back with the other Supreme Court tables.
 
 ---
 
@@ -517,6 +547,12 @@ to these same hosts, i.e. A2AJ is a copy of them.
 
 No request of any kind was made to calendly.com, ontariocourtdates.ca, canlii.org/canlii.ca or
 the Ontario Courts Public Portal. The client raises `Tier3Error` for these hosts.
+
+**CanLII (owner, 2026-12-02).** CanLII is the only bulk source of Ontario Superior Court and
+Ontario Court of Justice decision texts (A2AJ has neither). The owner has heard second-hand that
+CanLII refused A2AJ a similar request. The owner and co-author will approach CanLII themselves
+later; a refusal would itself be worth recording. Until then the project makes no request of any
+kind to CanLII, and the blocklist stays.
 
 ---
 

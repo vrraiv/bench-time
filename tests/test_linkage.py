@@ -123,3 +123,100 @@ def test_scc_appeal_from_fca():
         None,
     )
     assert lk.scc_appeal_from_fca(head, [], 2021) == (None, None)
+
+
+# -- IRB file numbers and tribunal links (synthetic values) -------------------------------
+
+
+def test_irb_file_numbers_from_entries():
+    from courtdelay.common.tribunal import irb_file_numbers
+
+    texts = [
+        "Application for leave and judicial review against a decision of the RAD, "
+        "file no. tb9-12345, dated 2019-05-01",
+        "Related file TB9 - 12346 and TB9-12345 again",
+        None,
+        "Order dated 01-JUN-2019 (no file number)",
+    ]
+    assert irb_file_numbers(texts) == "TB9-12345;TB9-12346"
+    assert irb_file_numbers(["nothing here", None]) is None
+
+
+def test_irb_links_status_by_gap():
+    from datetime import date
+
+    from courtdelay.estimate import linkage
+
+    dockets = pl.DataFrame(
+        {
+            "docket": ["IMM-1-19", "IMM-2-19", "IMM-3-19"],
+            "date_filed": [date(2019, 5, 20), date(2019, 1, 2), date(2019, 12, 1)],
+            "irb_file_numbers": ["TB9-00001", "TB9-00002", "TB9-00003;MB9-00004"],
+        }
+    )
+    trib = pl.DataFrame(
+        {
+            "tribunal": ["RAD", "RAD", "RPD", "RPD"],
+            "citation_en": ["TB9-00001", "TB9-00002", "TB9-00003", "XX"],
+            "decision_date": [
+                date(2019, 5, 1),
+                date(2019, 3, 1),
+                date(2019, 1, 1),
+                date(2019, 1, 1),
+            ],
+            "file_numbers": ["TB9-00001", "TB9-00002", "TB9-00003", "VC0-99999"],
+        }
+    )
+    links = linkage.irb_links(dockets, trib)
+    status = dict(zip(links["docket"], links["status"], strict=True))
+    assert status == {
+        "IMM-1-19": "plausible",
+        "IMM-2-19": "filed_before_decision",
+        "IMM-3-19": "filed_late",
+    }
+    rates = linkage.irb_link_rates(
+        dockets.with_columns(pl.lit(2019).alias("filing_year")), links, "filing_year"
+    )
+    r = rates.row(0, named=True)
+    assert r["n_files"] == 3 and r["linked_share"] == 1.0
+    assert abs(r["linked_plausible_share"] - 1 / 3) < 1e-9
+    assert r["n_linked_rad"] == 2 and r["n_linked_rpd"] == 1
+
+
+def test_scc_decision_case_links():
+    from datetime import date
+
+    from courtdelay.estimate import linkage
+
+    meta = pl.DataFrame(
+        {
+            "court": ["SCC", "SCC", "SCC", "FCA"],
+            "citation_en": ["2020 SCC 1", "2021 SCC 2", "2009 SCC 3", "2020 FCA 1"],
+            "decision_date": [
+                date(2020, 3, 1),
+                date(2021, 6, 1),
+                date(2009, 1, 1),
+                date(2020, 1, 1),
+            ],
+            "file_numbers": ["38001", "38002; 38003", "32000", "A-1-19"],
+        }
+    )
+    cases = pl.DataFrame(
+        {
+            "case_no": [38001, 38002],
+            "judgment_date": [date(2020, 3, 1), date(2021, 1, 15)],
+            "written_reasons_date": [None, date(2021, 6, 1)],
+            "hearing_date": [date(2019, 11, 1), date(2021, 1, 15)],
+        }
+    )
+    sl = linkage.scc_decision_case_links(meta, cases)
+    got = {
+        (r["decision_id"], r["case_no"]): (r["status"], r["date_agrees"])
+        for r in sl.iter_rows(named=True)
+    }
+    assert got == {
+        ("2020 SCC 1", 38001): ("linked", True),
+        ("2021 SCC 2", 38002): ("linked", True),  # reasons after a bench judgment
+        ("2021 SCC 2", 38003): ("no_case_page", False),
+        ("2009 SCC 3", 32000): ("out_of_frame", False),
+    }

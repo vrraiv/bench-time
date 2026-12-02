@@ -1052,6 +1052,63 @@ def build_links(derived: Path, site: Path) -> None:
         )
         _write(rt, "link_tcc_decision_docket_match_rates", derived, site, publish=False)
 
+    # IRB decisions (S3 tribunals) x FC immigration files (S4 census to 2022, S10 sample from
+    # 2022) by the IRB file number in registry entries. Held back until a hand check.
+    tm = proc / "s3" / "tribunal_meta.parquet"
+    if tm.exists():
+        trib = pl.read_parquet(tm).filter(pl.col("tribunal").is_in(["RPD", "RAD", "RLLR"]))
+        for name, dpath, year_col, filt in (
+            ("s4", s4d, "filing_year", None),
+            ("s10", proc / "s10" / "dockets.parquet", "docket_year", pl.col("prefix") == "IMM"),
+        ):
+            if not dpath.exists():
+                continue
+            dk = pl.read_parquet(dpath)
+            if "irb_file_numbers" not in dk.columns:
+                log.warning("links: %s dockets lack irb_file_numbers; re-parse the source", name)
+                continue
+            if filt is not None:
+                dk = dk.filter(filt)
+            il = linkage.irb_links(dk, trib)
+            il.write_parquet(out / f"irb_fc_{name}_docket.parquet")
+            ir = linkage.irb_link_rates(dk, il, year_col).with_columns(
+                pl.lit(
+                    "Published IRB decisions (A2AJ: RPD to 2020, RAD to 2025; the Board publishes "
+                    "a selection) joined to Federal Court immigration files by the IRB file number "
+                    "in the registry entries; 'plausible' = court filing 0-75 days after the "
+                    "tribunal decision; not yet checked by hand"
+                ).alias("bias_statement")
+            )
+            _write(ir, f"link_irb_fc_{name}_match_rates", derived, site, publish=False)
+            log.info(
+                "links: IRB x %s: %d files linked (%d plausible)",
+                name,
+                il["docket"].n_unique(),
+                il.filter(pl.col("status") == "plausible")["docket"].n_unique(),
+            )
+
+    # SCC decisions x SCC case files (S13). Held back with the other Supreme Court tables.
+    s13c = proc / "s13" / "cases.parquet"
+    if s13c.exists():
+        cases = pl.read_parquet(s13c)
+        sl = linkage.scc_decision_case_links(meta, cases)
+        sl.write_parquet(out / "scc_decision_case.parquet")
+        linked = set(sl.filter(pl.col("status") == "linked")["case_no"].to_list())
+        sr = (
+            sl.group_by(pl.col("decision_date").dt.year().alias("decision_year"), "status")
+            .agg(pl.len().alias("n_pairs"), pl.col("date_agrees").mean().alias("date_agrees_share"))
+            .sort("decision_year", "status")
+            .with_columns(
+                pl.lit(
+                    "Published SCC decisions (A2AJ) joined to SCC case pages (files from 2010) by "
+                    f"case number; {cases.filter(pl.col('case_no').is_in(list(linked))).height} "
+                    f"of {cases.filter(pl.col('hearing_date').is_not_null()).height} heard files "
+                    "linked; leave decisions carry no reasons and are not published"
+                ).alias("bias_statement")
+            )
+        )
+        _write(sr, "link_scc_decision_case_match_rates", derived, site, publish=False)
+
 
 SCC_ORIGINS = [
     ("Court of Appeal for Ontario", r"^Court of Appeal (for|of) Ontario"),

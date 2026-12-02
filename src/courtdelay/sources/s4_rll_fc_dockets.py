@@ -45,6 +45,7 @@ import polars as pl
 
 from courtdelay.common import paths
 from courtdelay.common.http import Client
+from courtdelay.common.tribunal import irb_file_numbers
 
 log = logging.getLogger(__name__)
 
@@ -553,6 +554,7 @@ def parse(client: Client | None = None) -> dict[str, pl.DataFrame]:
                 "scraped": parse_entry_date(row.get("scraped_timestamp")),
                 "source_url": row.get("source_url"),
                 "n_sealed_text_entries": n_marked,
+                "irb_file_numbers": irb_file_numbers(d.get("RECORDED_ENTRY") for d in docs),
                 **order_markers(docs),
                 **derive_docket(ents),
             }

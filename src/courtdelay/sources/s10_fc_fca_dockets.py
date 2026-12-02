@@ -37,6 +37,7 @@ from dataclasses import asdict, dataclass
 
 from courtdelay.common import paths
 from courtdelay.common.http import Client, FetchError
+from courtdelay.common.tribunal import irb_file_numbers
 
 log = logging.getLogger(__name__)
 
@@ -596,6 +597,7 @@ def parse_file(info: dict, entries: list[dict], fetched_at: str) -> tuple[dict |
             "n_confidential_flag_entries": n_flag,
             "n_sealed_text_entries": n_sealed,
             "n_publication_ban_entries": n_ban,
+            "irb_file_numbers": irb_file_numbers(texts) if prefix == "IMM" else None,
             **s4.order_markers(docs),
             **motions.file_procedure(details, filings),
             "_copies": copies_of_decisions(texts, docket),
