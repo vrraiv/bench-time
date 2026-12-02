@@ -367,3 +367,70 @@ def test_opening_fields_motion_topics():
     assert o["opening_topics"] == "extension,strike"
     j = s3.opening_fields("Header " * 80 + "\n[1] This is an application for judicial review.")
     assert j["opening_is_motion"] is False and j["opening_topics"] is None
+
+
+# -- tribunals: synthetic headers modelled on the RPD and SST layouts; no real names --------
+
+RPD_HEADER = """Immigration and Refugee Board of Canada
+Refugee Protection Division
+RPD File No. / N° de dossier de la SPR : TB9-12345
+TB9-12346
+Private Proceeding
+Reasons and Decision – Motifs et décision
+Claimant(s)
+X.Y.
+Date(s) of Hearing
+Date(s) de l'audience
+March 3, 2020
+March 10, 2020
+Place of Hearing
+Lieu de l'audience
+Toronto, Ontario
+Date of Decision
+Date de la décision
+April 20, 2020
+"""
+
+SST_HEADER = """Decision date
+Member
+Decision
+Appeal dismissed
+Decision Content
+Tribunal member: A. Member
+Type of hearing: Videoconference
+Hearing date: February 20, 2025
+Hearing participant: Appellant
+Decision date: February 21, 2025
+File number: GE‑25‑220
+"""
+
+
+def test_rpd_header_fields():
+    f = s3.tribunal_fields(RPD_HEADER, "RPD")
+    assert f["file_numbers"] == "TB9-12345;TB9-12346"
+    assert f["hearing_date"] == date(2020, 3, 3)
+    assert f["hearing_last_date"] == date(2020, 3, 10)
+    assert f["hearing_dates_n"] == 2
+    assert f["hearing_form"] is None and f["result"] is None
+
+
+def test_sst_header_fields_and_hearing_participant_line():
+    f = s3.tribunal_fields(SST_HEADER, "SST")
+    assert f["file_numbers"] == "GE-25-220"  # non-breaking hyphens normalised
+    # "Hearing participant:" must not pull in the decision date on the next line
+    assert f["hearing_date"] == f["hearing_last_date"] == date(2025, 2, 20)
+    assert f["hearing_form"] == "video"
+    assert f["result"] == "appeal dismissed"
+
+
+def test_tribunal_fields_never_return_names():
+    f = s3.tribunal_fields(RPD_HEADER + SST_HEADER, "SST")
+    joined = " ".join(str(v) for v in f.values())
+    assert "X.Y." not in joined and "Member" not in joined
+
+
+def test_sst_division_from_citation():
+    assert s3._sst_division("2015 SSTAD 285") == "appeal"
+    assert s3._sst_division("2015 SSTGDEI 42") == "general"
+    assert s3._sst_division("2025 SST 290") == "unlabelled"
+    assert s3._sst_division(None) is None

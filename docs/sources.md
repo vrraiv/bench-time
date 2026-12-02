@@ -145,6 +145,27 @@ request); add the real hostname once the owner confirms it.
   title line ("JUDGMENT", "ORDER") is not found in about 3%; where the opening block says
   nothing about costs (about 2%) the closing paragraph of the reasons is read. Method
   and checks: docs/methods.md, "Costs in Tax Court decisions".
+- **Dataset expansion (checked 2026-12-02).** The Hugging Face dataset (card "last updated
+  2026-11-29") now has 52 folders: besides our five courts, BCCA, BCSC, NSCA, NSSC and other
+  Nova Scotia courts, NLCA, YKCA, CMAC, about 15 federal tribunals and about 20 Ontario
+  tribunals (the Landlord and Tenant Board has 56,186 decisions, but only from 2025-01-08; most
+  Ontario tribunals start in 2026). **Still no Ontario Superior Court or Ontario Court of
+  Justice.** Our five courts grew by a few rows each since the 2026-11-15 snapshot (FC +77,
+  FCA +14, TCC +10, SCC +3, ONCA +58); the cached copies are not yet refreshed.
+- **Tribunals added (owner approval 2026-12-02): RPD, RAD, RLLR, SST.** These are the
+  tribunals the Federal Court (IRB) and the Federal Court of Appeal (Social Security Tribunal)
+  review. Same `upstream_license` notice as the courts on every row. Derived fields only, in
+  `tribunal_meta.parquet`: citation, decision date, URL, text lengths, the tribunal's own file
+  numbers (IRB `TB9-12345`, SST `GE-25-220`), hearing date(s) after an explicit hearing-date
+  label, and for SST the division, the form of hearing and the result line. No names. Counts and
+  parse rates: RPD 6,729 (2002–2020; file number 97.9%, hearing date 86.7%), RAD 14,216
+  (2013–2025; 99.8%; hearing date 1% because the RAD decides almost all appeals on paper), RLLR
+  1,044 (2019–2024; 99.8%), SST 18,118 (2013–2026; 98.5%; hearing date 37%). Selection: these are
+  the decisions the IRB and the SST chose to publish, not all their decisions (RPD stops in
+  2020). **Linkage to our court files is thin:** 0.6% of FC decisions cite an IRB file number
+  (0.3% one we hold); 0.6% of FCA decisions cite an SST file number and 2.9% since 2016 cite an
+  SST neutral citation. Our dockets carry no tribunal file number. So these are usable as a
+  record of the tribunals' own timing, not as text for our court files.
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 
@@ -438,6 +459,47 @@ terms, two site maps, one case page); nothing parsed or stored beyond the cache.
   one had an earlier end event, so the duration tables are unaffected; the discontinued
   share falls by 6 files in about 29,800. The other label variants typed `discontinuance`
   were not re-read in this pass.
+
+### Court decision sites (Lexum Decisia) — **CHECKED 2026-12-02; NOT NEEDED; SCC host returned 403**
+
+Owner approval 2026-12-02 to check robots and terms and to compare the sites with A2AJ. Hosts:
+`decisions.fct-cf.gc.ca`, `decisions.fca-caf.gc.ca`, `decision.tcc-cci.gc.ca` (not
+`decision.tcc-cac.gc.ca`, which does not resolve) and `decisions.scc-csc.ca`. A2AJ's URLs point
+to these same hosts, i.e. A2AJ is a copy of them.
+
+- **robots.txt** (all four identical, Lexum platform): `BUbiNG` disallowed; for `*` only four
+  `/icm/icm/...` paths (items 120620 and 111322) are disallowed. Decisions are allowed.
+- **Terms** (Important Notices pages of the FC, FCA and Tax Court; SCC "Terms and conditions"):
+  non-commercial reproduction allowed in whole or in part, without charge or permission, with
+  attribution and a statement that it is not an official version; commercial redistribution
+  needs written permission. SCC decisions and reasons fall under the Reproduction of Federal Law
+  Order (SI/97-5). Nothing in the terms about automated access.
+- **Bot protection:** the pages load DataDome (`js.datadome.co/tags.js`).
+- **Comparison:** one listing page per court-year (`/{court}/decisions/en/{year}/nav_date.do?
+  iframe=true`, which states the year's total), 51 requests at 4 s, 2026 back to 2014. For
+  2014–2025 the sites and A2AJ (2026-11-15 snapshot, by decision date) agree to within 0–6
+  decisions per court-year: FC 16,435 vs 16,421, FCA 2,682 vs 2,683, TCC 2,168 vs 2,168, SCC
+  (2015–2025) 586 vs 586. The 2026 differences (FC 93, FCA 18, TCC 16, SCC 4) are the snapshot's
+  age. **Conclusion: the court sites hold no meaningful number of decisions A2AJ lacks; no crawl
+  of them is planned.** A decision page (`item/<id>/index.do?iframe=true`) carries the full
+  text in `#document-content`, if single decisions are ever needed.
+- **Why most files have no text (local check, no requests).** Share of files with at least one
+  A2AJ decision citing the file number: S10 sample FC immigration 4.2% (n=4,346), FC other
+  12.7% (n=25,407), FCA 55.6% (n=7,117); S4 census FC immigration 8.9% (n=218,639); S12 Tax
+  Court 3.0% (n=29,832); S13 SCC 10.3% (n=9,134). The project's link tables give the same
+  shares. Files ending by discontinuance, leave refusal or consent have text in under 2%; files
+  judged after a hearing in 65% (FC other) to 92% (FCA), and in 85–89% of S4 immigration
+  cohorts 2016–2021 (before 1999 none, because A2AJ's FC starts in 2001; 2003–04 and 2012–14
+  dip to about 47%, not explained). For S10 files ending in a judgment, the registry's last
+  judgment entry mentions reasons in 70% (FCA), 81% (FC immigration) and 74% (FC other) of
+  files that have text, but in only 3%, 4% and 2% of those that do not (9/321, 1/24, 26/1,258);
+  most of the latter read "Judgment dated …", a judgment without reasons. About 50 gap files
+  (36 mentioning reasons, 17 naming another file, i.e. reasons filed in a lead file) are possible
+  linking misses. Registry entries are almost never marked publishable (`CAN_PUBLISH_DOCUMENT =
+  Y` on 14 judgment entries), so the court-files system does not serve judgment documents.
+- **`decisions.scc-csc.ca` returned HTTP 403** on its 2014 listing after 12 good requests
+  (2026-12-02). The script stopped at once; no further requests have been made to that host.
+  Not retried, User-Agent unchanged.
 
 ---
 

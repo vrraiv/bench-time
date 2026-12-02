@@ -45,6 +45,10 @@ log = logging.getLogger(__name__)
 SOURCE = "s3_a2aj_decisions"
 HF = "https://huggingface.co/datasets/a2aj/canadian-case-law/resolve/main/{court}/train.parquet"
 COURTS = ["SCC", "FCA", "FC", "TCC", "ONCA"]
+#: federal tribunals whose decisions are reviewed by the Federal Court (IRB: RPD, RAD and the
+#: Refugee Law Lab Reporter of RPD decisions) or the Federal Court of Appeal (Social Security
+#: Tribunal). Owner approval 2026-12-02. Derived fields only, in ``tribunal_meta.parquet``.
+TRIBUNALS = ["RPD", "RAD", "RLLR", "SST"]
 HEAD_CHARS = 4000
 TAIL_CHARS = 3000
 # the closing "solicitors / counsel of record" page; Tax Court decisions put footnotes after it
@@ -500,7 +504,7 @@ def parse_header(text: str | None, court: str, tail: str | None = None) -> dict:
 
 def fetch(client: Client, courts: list[str] | None = None) -> dict[str, str]:
     out = {}
-    for court in courts or COURTS:
+    for court in courts or COURTS + TRIBUNALS:
         r = client.download(HF.format(court=court), source=SOURCE)
         log.info("S3 %s: %s (%s)", court, r.path, "cached" if r.from_cache else "downloaded")
         out[court] = str(r.path)
@@ -712,7 +716,213 @@ def parse(client: Client | None = None, courts: list[str] | None = None) -> pl.D
         .sort(["court", "len"], descending=[False, True])
     )
     lic.write_parquet(out / "upstream_licences.parquet")
+    if courts is None:
+        # tribunals have their own table and checks; a missing download is skipped with a warning
+        trib = parse_tribunals()
+        if trib is not None:
+            validate_tribunals(trib)
     return all_df
+
+
+# -- tribunals (RPD, RAD, RLLR, SST) ---------------------------------------------------------
+# Kept: citation, decision date, URL, licence, text lengths, the tribunal's own file numbers, the
+# hearing date(s) in the header and, for the Social Security Tribunal, the division, the form of
+# hearing and the result line. Party, member and counsel names are never read into the output.
+
+IRB_FILE_RE = re.compile(r"\b[MTV][A-C]\d-\d{5}\b")
+# SST file numbers sometimes use non-breaking hyphens (U+2011) or hyphens (U+2010)
+SST_FILE_RE = re.compile(r"\b(?:GE|GP|GT|AD)[-\u2010\u2011]\d{2}[-\u2010\u2011]\d{1,5}\b")
+SST_FORM_RE = re.compile(
+    r"(?:type|form) of hearing\s*:?\s*\n?\s*(?:\[\d+\]\s*)?([^\n]{0,200})", re.I
+)
+SST_RESULT_RE = re.compile(
+    r"^\s*(appeal (?:allowed|dismissed|refused|granted)[^\n]{0,40})$", re.I | re.M
+)
+LEAVE_RESULT_RE = re.compile(r"^\s*(leave to appeal (?:granted|refused)[^\n]{0,40})$", re.I | re.M)
+TRIB_HEAD_CHARS = 5000
+# Only an explicit hearing-date label counts. The generic court keyword ("hearing") would also
+# fire on "Hearing participant:" and then take the "Decision date" on the next line.
+TRIB_HEARING_LBL_RE = re.compile(
+    r"hearing\s+dates?|dates?(?:\s*\(s\))?\s+of\s+(?:the\s+)?hearing|"
+    r"dates?(?:\s*\(s\))?\s+de\s+l['’]audience|date\s+d['’]audience",
+    re.I,
+)
+TRIB_STOP_RE = re.compile(r"d[ée]cision|place\s+of\s+hearing|lieu\s+de\s+l", re.I)
+
+
+def tribunal_hearing_dates(text: str) -> list[date]:
+    """Dates after an explicit hearing-date label, up to the next decision or place label."""
+    dates: list[date] = []
+    for m in TRIB_HEARING_LBL_RE.finditer(text):
+        window = text[m.end() : m.end() + HEARING_WINDOW]
+        stop = TRIB_STOP_RE.search(window)
+        if stop:
+            window = window[: stop.start()]
+        for dm in DATE_ANY_RE.finditer(window):
+            dates.extend(_parse_date(dm.group(1)))
+    return dates
+
+
+def _hearing_form(s: str | None) -> str | None:
+    if not s:
+        return None
+    s = s.lower()
+    for kind, pat in (
+        ("video", r"video|vid[ée]o"),
+        ("teleconference", r"tele(?:phone|conference)|t[ée]l[ée]conf|by phone"),
+        ("in_person", r"in person|in-person|en personne"),
+        ("written", r"in writing|on the record|written|questions and answers|sur dossier"),
+    ):
+        if re.search(pat, s):
+            return kind
+    return "other"
+
+
+def tribunal_fields(head: str | None, tribunal: str) -> dict:
+    """Derived fields from the first part of a tribunal decision. Never returns names."""
+    out = {
+        "file_numbers": None,
+        "hearing_date": None,
+        "hearing_last_date": None,
+        "hearing_dates_n": 0,
+        "hearing_form": None,
+        "result": None,
+    }
+    if not head:
+        return out
+    rx = SST_FILE_RE if tribunal == "SST" else IRB_FILE_RE
+    files = [re.sub(r"[\u2010\u2011]", "-", f).upper() for f in rx.findall(head)]
+    if files:
+        out["file_numbers"] = ";".join(dict.fromkeys(files))
+    hd = sorted(set(tribunal_hearing_dates(head)))
+    if hd:
+        out["hearing_date"], out["hearing_last_date"], out["hearing_dates_n"] = (
+            hd[0],
+            hd[-1],
+            len(hd),
+        )
+    if tribunal == "SST":
+        m = SST_FORM_RE.search(head)
+        out["hearing_form"] = _hearing_form(m.group(1)) if m else None
+        m = SST_RESULT_RE.search(head) or LEAVE_RESULT_RE.search(head)
+        out["result"] = m.group(1).strip().lower() if m else None
+    return out
+
+
+TRIB_SCHEMA = {
+    "file_numbers": pl.Utf8,
+    "hearing_date": pl.Date,
+    "hearing_last_date": pl.Date,
+    "hearing_dates_n": pl.Int32,
+    "hearing_form": pl.Utf8,
+    "result": pl.Utf8,
+}
+
+
+def _sst_division(citation: str | None) -> str | None:
+    if not citation:
+        return None
+    m = re.search(r"\bSST([A-Z]*)\b", citation)
+    if not m:
+        return None
+    suffix = m.group(1)
+    if suffix.startswith("AD"):
+        return "appeal"
+    if suffix.startswith("GD"):
+        return "general"
+    return "unlabelled"  # "2025 SST 290": the citation no longer names the division
+
+
+def parse_tribunal(tribunal: str, path, meta: dict) -> pl.DataFrame:
+    lf = pl.scan_parquet(path)
+    cols = lf.collect_schema().names()
+    keep = [
+        c
+        for c in ("citation_en", "citation_fr", "url_en", "url_fr", "upstream_license")
+        if c in cols
+    ]
+    date_cols = [c for c in ("document_date_en", "document_date_fr") if c in cols]
+    df = lf.select(
+        *keep,
+        pl.coalesce([pl.col(c).cast(pl.Date) for c in date_cols]).alias("decision_date"),
+        pl.col("unofficial_text_en").str.len_chars().alias("text_len_en"),
+        pl.col("unofficial_text_fr").str.len_chars().alias("text_len_fr")
+        if "unofficial_text_fr" in cols
+        else pl.lit(None, pl.UInt32).alias("text_len_fr"),
+        pl.coalesce(
+            [
+                pl.col(c).str.slice(0, TRIB_HEAD_CHARS)
+                for c in ("unofficial_text_en", "unofficial_text_fr")
+                if c in cols
+            ]
+        ).alias("_head"),
+    ).collect()
+    fields = pl.DataFrame([tribunal_fields(h, tribunal) for h in df["_head"]], schema=TRIB_SCHEMA)
+    out = df.drop("_head").hstack(fields)
+    return (
+        out.with_columns(
+            pl.lit(tribunal).alias("tribunal"),
+            pl.col("citation_en")
+            .map_elements(_sst_division, return_dtype=pl.Utf8)
+            .alias("division")
+            if tribunal == "SST"
+            else pl.lit(tribunal).alias("division"),
+            (pl.col("decision_date") - pl.col("hearing_last_date")).dt.total_days().alias("_r"),
+            pl.lit(meta["sha256"]).alias("raw_sha256"),
+            pl.lit(meta["fetched_at"]).alias("fetched_at"),
+        )
+        .with_columns(
+            pl.when(pl.col("_r") >= 0).then(pl.col("_r")).otherwise(None).alias("reserve_days"),
+            (pl.col("_r") < 0).fill_null(False).alias("hearing_after_decision"),
+        )
+        .drop("_r")
+    )
+
+
+def parse_tribunals(tribunals: list[str] | None = None) -> pl.DataFrame | None:
+    frames = []
+    for t in tribunals or TRIBUNALS:
+        path, meta = _parquet_for(t)
+        if path is None:
+            log.warning("S3 %s: parquet not cached; skipping", t)
+            continue
+        df = parse_tribunal(t, path, meta)
+        log.info(
+            "S3 %s: %d decisions, file number %.1f%%, hearing date %.1f%%",
+            t,
+            df.height,
+            100 * df["file_numbers"].is_not_null().mean(),
+            100 * df["hearing_date"].is_not_null().mean(),
+        )
+        frames.append(df)
+    if not frames:
+        return None
+    all_df = pl.concat(frames, how="diagonal_relaxed")
+    out = paths.processed_dir() / "s3"
+    out.mkdir(exist_ok=True)
+    all_df.write_parquet(out / "tribunal_meta.parquet")
+    return all_df
+
+
+def validate_tribunals(df: pl.DataFrame) -> None:
+    problems = []
+    for t in sorted(set(df["tribunal"])):
+        d = df.filter(pl.col("tribunal") == t)
+        rate = d["file_numbers"].is_not_null().mean()
+        neg = d["hearing_after_decision"].sum()
+        log.info(
+            "S3 %s: n=%d, file-number rate %.1f%%, hearing after decision %d",
+            t,
+            d.height,
+            100 * rate,
+            neg,
+        )
+        if rate < 0.8:
+            problems.append(f"{t}: file-number parse rate {rate:.1%} (< 80%)")
+        if neg > 0.05 * d.height:
+            problems.append(f"{t}: {neg} hearing dates after the decision date")
+    if problems:
+        raise ValueError("S3 tribunal validation failed:\n  " + "\n  ".join(problems))
 
 
 def validate(df: pl.DataFrame) -> None:
