@@ -27,7 +27,14 @@ The owner is an economist and a technical collaborator. Plan briefly, build, com
   The HTTP client refuses docket hosts while `COURTDELAY_CONTACT` is unset.
 - **Tier 3** (SCJ Calendly, ontariocourtdates.ca, CanLII texts, Ontario Courts Public Portal):
   **zero requests of any kind** — not even robots.txt, WebFetch, or browser tools — without
-  the owner's explicit go-ahead in the current session.
+  the owner's explicit go-ahead in the current session. CanLII (owner, 2026-12-02): the owner
+  and co-author will approach CanLII themselves; the project does not contact it.
+- **Decision texts** (owner and practitioner guidance, 2026-12-02): link a decision's full text
+  to every file and docket where one exists. Texts come from A2AJ (courts and the IRB/SST
+  tribunals); they are kept in `data/raw/` and never published. The courts' Lexum decision sites
+  (`decisions.fct-cf.gc.ca`, `decisions.fca-caf.gc.ca`, `decision.tcc-cci.gc.ca`,
+  `decisions.scc-csc.ca`) hold the same decisions as A2AJ for 2014–2025; the SCC and FC hosts
+  returned 403 on 2026-12-02, so make no further requests to any of them without the owner.
 
 ## HTTP and provenance
 
@@ -66,6 +73,10 @@ The owner is an economist and a technical collaborator. Plan briefly, build, com
   match rates are published. Held back until the owner says otherwise: Tax Court tables
   (practitioner review), appeal-chain totals, the Supreme Court tables (S13), pending-file
   counts and the judges table.
+- IRB decision x Federal Court immigration file links (owner, 2026-12-02): research use only,
+  kept in `data/processed/links/`; no figures in the research log or on the site. The IRB
+  publishes its decisions without the claimant's identity and a court file number leads to a
+  named applicant, so the join could re-identify claimants.
 - Derived aggregate tables in `site/src/data/` are committed (owner decision 2026-11-16) with the
   attribution table in `site/src/data/README.md`. Per-decision or per-docket rows are not.
 - A2AJ `upstream_license` reading (owner, 2026-11-16): no commercial use, no full-text reproduction.

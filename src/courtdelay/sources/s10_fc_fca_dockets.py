@@ -371,6 +371,25 @@ ORIGINAL_ON_RE = re.compile(
 )
 
 
+COURT_JUDGMENT_RE = re.compile(
+    r"^\s*(?:\((?:final decision|d.cision finale)\)\s*)?"
+    r"(?:reasons for judgment|judgment|jugement|motifs)",
+    re.I,
+)
+COURT_FILE_RE = re.compile(r"\b(?:IMM|T|A)-\d{1,6}-\d{2}\b")
+
+
+def judgment_named_files(entries: list[dict], own: str | None) -> str | None:
+    """Other court files named in the file's last judgment entry (';'-joined), e.g. the lead file
+    of consolidated appeals whose reasons were issued there. Used only to link decisions."""
+    js = [e for e in entries if COURT_JUDGMENT_RE.match(str(e.get("RECORDED_ENTRY") or ""))]
+    if not js:
+        return None
+    t = str(max(js, key=lambda e: e.get("RE_NO") or 0).get("RECORDED_ENTRY") or "").upper()
+    files = [f for f in dict.fromkeys(COURT_FILE_RE.findall(t)) if f != (own or "").upper()]
+    return ";".join(files) or None
+
+
 def copies_of_decisions(texts: list[str], own: str | None) -> list[tuple[str, str]]:
     """(file the original is on, decision date as written) for each copy of an order or judgment
     from another file placed on this one."""
@@ -598,6 +617,7 @@ def parse_file(info: dict, entries: list[dict], fetched_at: str) -> tuple[dict |
             "n_sealed_text_entries": n_sealed,
             "n_publication_ban_entries": n_ban,
             "irb_file_numbers": irb_file_numbers(texts) if prefix == "IMM" else None,
+            "judgment_named_files": judgment_named_files(entries, docket),
             **s4.order_markers(docs),
             **motions.file_procedure(details, filings),
             "_copies": copies_of_decisions(texts, docket),

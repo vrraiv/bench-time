@@ -184,10 +184,10 @@ request); add the real hostname once the owner confirms it.
   26 days, 10th percentile 18, consistent with the 15-day filing limit in IRPA s. 72(2)(b) plus
   time for notice; the limit is from memory, not checked this session). The implausible pairs
   (about 14%) probably name another stage or a related claimant's file (inferred, not checked).
-  **Privacy (open, for the owner):** the IRB publishes these decisions without the claimant's
-  identity, and a Federal Court file number leads to a named applicant, so the join could
-  re-identify claimants. The join stays in `data/processed/` for research use only; nothing from
-  it is published, and the research log does not describe it in detail. S10 (IMM from
+  **Privacy (owner decision 2026-12-02):** the IRB publishes these decisions without the
+  claimant's identity, and a Federal Court file number leads to a named applicant, so the join
+  could re-identify claimants. The join stays in `data/processed/` for research use only;
+  nothing from it is published, and the research log does not describe it in detail. S10 (IMM from
   2022): 650 files name an IRB file, 25 link (20 plausible), because the RPD set stops in 2020 and
   the RAD set in October 2025. Rates by filing year: `link_irb_fc_{s4,s10}_match_rates`, held back
   until a hand check of a sample of pairs.
@@ -520,17 +520,31 @@ to these same hosts, i.e. A2AJ is a copy of them.
   dip to about 47%, not explained). For S10 files ending in a judgment, the registry's last
   judgment entry mentions reasons in 70% (FCA), 81% (FC immigration) and 74% (FC other) of
   files that have text, but in only 3%, 4% and 2% of those that do not (9/321, 1/24, 26/1,258);
-  most of the latter read "Judgment dated …", a judgment without reasons. About 50 gap files
+  most of the latter read "Judgment dated …". **Correction (2026-12-02, after the recovery
+  rules below):** for the FCA that wording did not mean "no reasons": 206 of the FCA gap files
+  have their reasons in a consolidated decision (dated the same day or the day before) that names
+  them only in its body; one decision, 2013 FCA 264, disposes of 90 files and lists a few in its
+  header. With the recovered links, FCA files ending in a judgment have a decision in 97% (3,866
+  of 3,985); FC non-immigration 65% (2,360 of 3,615), where the gap does look like judgments
+  without published reasons. About 50 gap files
   (36 mentioning reasons, 17 naming another file, i.e. reasons filed in a lead file) are possible
   linking misses. **Checked 2026-12-02 against the refreshed A2AJ texts** (53 candidates: 36
-  whose final entry mentions reasons, 17 naming another file): **19 are confirmed linking
-  misses**, with a decision dated within 3 days of the file's judgment date: 11 whose reasons
+  whose final entry mentions reasons, 17 naming another file): **18 are confirmed linking
+  misses**, with a decision dated within 3 days of the file's judgment date: 10 whose reasons
   were issued under a lead file (consolidated FCA appeals, 2011–2012), and 8 named in a decision's
-  full text but not in the header our parser reads. Not confirmed: 1 lead-file case (decision 125
+  full text but not in the header our parser reads. (A-9-11, counted as a lead-file case at
+  first, was already linked: its decision writes "A-09-11", which the link's normaliser reads.)
+  **All 18 are now found by the recovery rules (methods.md, linkage 9), which recover 214 files
+  in all (206 FCA, 8 FC), 10 of them by both rules.** Not confirmed: 1 lead-file case (decision 125
   days off) and 2 body-text cases (a later decision). 31 are not found anywhere (26 FC
-  non-immigration, 3 IMM, 2 FCA; 10 decided in 2025, so reasons may still be coming). The 19
-  could be recovered by following the lead file and reading the full text; the remaining 34
-  could be checked one by one with the FC/FCA sites' file-number search (owner's call). Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
+  non-immigration, 3 IMM, 2 FCA; 10 decided in 2025, so reasons may still be coming). The
+  remaining 34 could be checked one by one with the FC/FCA sites' file-number search. **Owner approved that
+  lookup (2026-12-02); the first request, for the FC site's search form
+  (`/fc-cf/en/d/s/index.do?col=54&iframe=true`), returned HTTP 403.** Stopped at once: no
+  further requests to `decisions.fct-cf.gc.ca`, none to `decisions.fca-caf.gc.ca`'s search, no
+  retry, User-Agent unchanged. Earlier the same day that host served 13 year-listing pages and
+  2 item pages without trouble, so the search path or the day's request count may be what is
+  refused; not tested. The 34 remain unchecked. Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
   on 4,769 of about 1.04 M S10 entries, all in FC general (T) files: mostly notices of
   appearance, applications, statements of claim and other pleadings, some interlocutory orders;
   judgment entries almost never. Whether and how those documents can be downloaded has not

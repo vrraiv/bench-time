@@ -995,6 +995,14 @@ stops. For the 243, comparing S10 entries dated up to S4's scrape date:
    in the decision's file-number field. `date_agrees` = the decision date equals the case
    page's judgment date or written-reasons date. `out_of_frame` = case numbered before the S13
    frame (files from 2010). Held back with the other Supreme Court tables.
+9. **Recovered decision links (S3 to S10; 2026-12-02).** For a file that ends in a judgment
+   and that no decision cites in its header file numbers: (a) `lead_file` — a decision on a
+   file named in the file's last judgment entry (S10 `judgment_named_files`; reasons for
+   consolidated appeals are issued on the lead file); (b) `body_text` — a decision naming the
+   file anywhere in its text (S3 `text_file_numbers`). Either counts only if the decision date is
+   within 3 days of the file's end date (`final_disposition_date`). Output
+   `links/fc_decision_docket_recovered.parquet`; the published match rates are per decision and
+   unchanged.
 
 All linked tables are per-file or per-decision and stay in `data/processed/`.
 

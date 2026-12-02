@@ -996,6 +996,20 @@ def build_links(derived: Path, site: Path) -> None:
     _write(rates, "link_fc_decision_docket_match_rates", derived, site)
     meta = pl.read_parquet(need[0])
 
+    # links the header join misses: lead files of consolidated appeals, files named in the body
+    if {"judgment_named_files"} <= set(dockets.columns) and "text_file_numbers" in meta.columns:
+        rec = linkage.recover_links(
+            dockets, keys.drop_nulls("key"), meta, set(keys["key"].drop_nulls().to_list())
+        )
+        rec.write_parquet(out / "fc_decision_docket_recovered.parquet")
+        log.info(
+            "links: recovered %d files (%s)",
+            rec["docket"].n_unique(),
+            dict(rec.unique("docket").group_by("basis").len().iter_rows()),
+        )
+    else:
+        log.warning("links: re-parse S3 and S10 to recover lead-file and body-text links")
+
     # FC immigration decisions x Refugee Law Lab dockets (S4: filed to 2022, scraped Nov 2022)
     s4d, s4e = proc / "s4" / "dockets.parquet", proc / "s4" / "entries.parquet"
     if s4d.exists() and s4e.exists():

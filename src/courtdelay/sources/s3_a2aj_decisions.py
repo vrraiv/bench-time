@@ -53,6 +53,8 @@ HEAD_CHARS = 4000
 TAIL_CHARS = 3000
 # the closing "solicitors / counsel of record" page; Tax Court decisions put footnotes after it
 PAGE_CHARS = 9000
+#: Federal Court / FCA file numbers as they appear in decision text
+TEXT_FILE_RE = r"\b(?:IMM|T|A)-\d{1,6}-\d{2}\b"
 
 _MONTHS_EN = "january|february|march|april|may|june|july|august|september|october|november|december"
 _MONTHS_FR = (
@@ -629,6 +631,22 @@ def parse_court(court: str, path, meta: dict) -> pl.DataFrame:
         pl.col("unofficial_text_fr").str.slice(-PAGE_CHARS).alias("_page_fr"),
         pl.col("unofficial_text_en").str.slice(0, 9000).alias("_open_en"),
         pl.col("unofficial_text_fr").str.slice(0, 9000).alias("_open_fr"),
+        # FC/FCA file numbers anywhere in the text (a consolidated decision may list files only
+        # in its body); used by the linkage only together with a date check
+        # (a missing language gives a null list; fill it, or concat_list returns null)
+        pl.concat_list(
+            pl.col("unofficial_text_en")
+            .str.to_uppercase()
+            .str.extract_all(TEXT_FILE_RE)
+            .fill_null(pl.lit([], dtype=pl.List(pl.String))),
+            pl.col("unofficial_text_fr")
+            .str.to_uppercase()
+            .str.extract_all(TEXT_FILE_RE)
+            .fill_null(pl.lit([], dtype=pl.List(pl.String))),
+        )
+        .list.unique(maintain_order=True)
+        .list.join(";")
+        .alias("text_file_numbers"),
     ).collect()
     parsed, pages = [], []
     openings = [

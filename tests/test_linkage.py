@@ -220,3 +220,48 @@ def test_scc_decision_case_links():
         ("2021 SCC 2", 38003): ("no_case_page", False),
         ("2009 SCC 3", 32000): ("out_of_frame", False),
     }
+
+
+def test_judgment_named_files():
+    from courtdelay.sources import s10_fc_fca_dockets as s10
+
+    ents = [
+        {"RE_NO": 3, "RECORDED_ENTRY": "Notice of appeal filed (see also A-2-11)"},
+        {"RE_NO": 9, "RECORDED_ENTRY": "Judgment dated 16-DEC-2011 ... reasons in A-1-11, A-3-11"},
+    ]
+    assert s10.judgment_named_files(ents, "A-3-11") == "A-1-11"
+    assert s10.judgment_named_files([{"RE_NO": 1, "RECORDED_ENTRY": "Order"}], "A-3-11") is None
+
+
+def test_recover_links_lead_file_and_body_text_within_window():
+    from datetime import date
+
+    from courtdelay.estimate import linkage
+
+    dockets = pl.DataFrame(
+        {
+            "docket": ["A-2-11", "A-3-11", "T-9-22", "A-4-11"],
+            "final_disposition_type": ["judgment", "judgment", "judgment", "discontinuance"],
+            "final_disposition_date": [date(2011, 12, 16)] * 2 + [date(2023, 3, 16)] * 2,
+            "judgment_named_files": ["A-1-11", None, "T-8-22", "A-1-11"],
+        }
+    )
+    keys = pl.DataFrame(
+        {
+            "key": ["A-1-11", "T-8-22"],
+            "decision_id": ["2011 FCA 1", "2022 FC 5"],
+            "decision_date": [date(2011, 12, 16), date(2022, 11, 11)],  # T-8-22: 125 days off
+        }
+    )
+    meta = pl.DataFrame(
+        {
+            "court": ["FCA", "FC"],
+            "citation_en": ["2011 FCA 1", "2022 FC 5"],
+            "citation_fr": [None, None],
+            "decision_date": [date(2011, 12, 15), date(2022, 11, 11)],
+            "text_file_numbers": ["A-1-11;A-3-11", "T-8-22"],
+        }
+    )
+    rec = linkage.recover_links(dockets, keys, meta, linked={"A-1-11", "T-8-22"})
+    got = {(r["docket"], r["basis"]) for r in rec.iter_rows(named=True)}
+    assert got == {("A-2-11", "lead_file"), ("A-3-11", "body_text")}

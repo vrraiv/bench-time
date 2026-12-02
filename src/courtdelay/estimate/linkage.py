@@ -422,3 +422,69 @@ def scc_decision_case_links(meta: pl.DataFrame, cases: pl.DataFrame) -> pl.DataF
         .fill_null(False)
         .alias("date_agrees"),
     ).drop("_in")
+
+
+# -- recovering links the file-number join misses (2026-12-02) -----------------------------
+
+RECOVER_WINDOW_DAYS = 3
+
+
+def recover_links(
+    dockets: pl.DataFrame,
+    keys: pl.DataFrame,
+    meta: pl.DataFrame,
+    linked: set[str],
+    window: int = RECOVER_WINDOW_DAYS,
+) -> pl.DataFrame:
+    """Decisions for files that end in a judgment but have no decision citing their number in
+    the header. Two rules, each requiring the decision date to fall within ``window`` days of
+    the file's end date:
+
+    * ``lead_file``: a decision on a file named in this file's last judgment entry (reasons for
+      consolidated appeals are issued on the lead file);
+    * ``body_text``: a decision that names this file anywhere in its text.
+
+    ``dockets``: docket, final_disposition_type, final_disposition_date, judgment_named_files.
+    ``keys``: decision_keys() output. ``meta``: decision_id-able S3 rows with text_file_numbers.
+    ``linked``: dockets already linked by the header join (skipped)."""
+    gap = dockets.filter(
+        (pl.col("final_disposition_type") == "judgment") & ~pl.col("docket").is_in(list(linked))
+    ).select("docket", "final_disposition_date", "judgment_named_files")
+    lead = (
+        gap.with_columns(pl.col("judgment_named_files").str.split(";").alias("key"))
+        .explode("key")
+        .drop_nulls("key")
+        .join(keys.select("key", "decision_id", "decision_date"), on="key", how="inner")
+        .with_columns(pl.lit("lead_file").alias("basis"))
+        .drop("key")
+    )
+    body = (
+        meta.filter(pl.col("court").is_in(["FC", "FCA"]))
+        .with_columns(pl.coalesce("citation_en", "citation_fr").alias("decision_id"))
+        .select(
+            "decision_id",
+            "decision_date",
+            pl.col("text_file_numbers").str.split(";").alias("docket"),
+        )
+        .explode("docket")
+        .join(gap, on="docket", how="inner")
+        .with_columns(pl.lit("body_text").alias("basis"))
+    )
+    both = pl.concat(
+        [
+            x.select("docket", "decision_id", "decision_date", "final_disposition_date", "basis")
+            for x in (lead, body)
+        ]
+    )
+    return (
+        both.with_columns(
+            (pl.col("decision_date") - pl.col("final_disposition_date"))
+            .dt.total_days()
+            .alias("gap_days")
+        )
+        .filter(pl.col("gap_days").abs() <= window)
+        # a decision found by both rules keeps both, e.g. "body_text;lead_file"
+        .group_by("docket", "decision_id", "decision_date", "final_disposition_date", "gap_days")
+        .agg(pl.col("basis").unique().sort().str.join(";"))
+        .sort("docket", "decision_id")
+    )
