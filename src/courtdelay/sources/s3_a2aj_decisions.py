@@ -518,7 +518,7 @@ def fetch(client: Client, courts: list[str] | None = None) -> dict[str, str]:
     api = client.get(DATASET_API, source=SOURCE, refresh=True)
     last_modified = json.loads(api.content)["lastModified"][:10]
     out = {}
-    for court in courts or COURTS + TRIBUNALS:
+    for court in courts or all_folders(client):
         path, meta = _parquet_for(court)
         if path is not None and meta["fetched_at"][:10] >= last_modified:
             log.info("S3 %s: cached copy of %s is current", court, meta["fetched_at"][:10])
@@ -528,6 +528,21 @@ def fetch(client: Client, courts: list[str] | None = None) -> dict[str, str]:
         log.info("S3 %s: %s (%s)", court, r.path, "cached" if r.from_cache else "downloaded")
         out[court] = str(r.path)
     return out
+
+
+def all_folders(client: Client) -> list[str]:
+    """Every folder with a train.parquet in the dataset (owner, 2026-12-02: take all of A2AJ).
+    Only COURTS and TRIBUNALS are parsed; the rest are kept raw for later use."""
+    import json
+
+    r = client.get(DATASET_API + "/tree/main?recursive=true", source=SOURCE, refresh=True)
+    found = [
+        x["path"].split("/")[0]
+        for x in json.loads(r.content)
+        if x["type"] == "file" and x["path"].endswith("/train.parquet")
+    ]
+    known = COURTS + TRIBUNALS
+    return known + sorted(f for f in found if f not in known)
 
 
 def _parquet_for(court: str):

@@ -160,6 +160,19 @@ request); add the real hostname once the owner confirms it.
   (+99, mostly 2026); rule accuracy unchanged; the retrained model's weighted accuracy on
   the gold set moved from 99.2% to 99.1% (one more rule-unknown entry wrong, within the
   CI). No published table changed. Earlier metrics kept as `*_metrics.before_refresh.json`.
+- **All folders taken (owner decision 2026-12-02).** `fetch()` now lists the dataset's folders
+  (one tree-API request) and downloads every `train.parquet`: 52 folders, 4.55 GB. Only our
+  five courts and RPD/RAD/RLLR/SST are parsed; the other 43 are kept raw until a research
+  question needs them. Same CC BY-NC 4.0 + `upstream_license` terms. Rows and decision-date
+  range (2026-11-29 release): appeal courts BCCA 14,801 (1999-), NSCA 4,766 (1993-),
+  NLCA 988 (2009-), YKCA 282 (2000-), CMAC 157 (2001-); trial courts BCSC 52,693 (2000-),
+  NSSC 9,326, NSPC 1,627, NSSM 1,680, NSFC 323 (to 2023); federal tribunals CITT 5,385,
+  TMOB 3,747, FPSLREB 3,498, CHRT 1,226, CIRB 1,209, OHSTC 811 (to 2025-03), CT 645,
+  TATC 543, CART 539, SCT 44, PSDPT 33; Ontario Landlord and Tenant Board 56,186
+  (2025-01-08 to 2026-08-04), Social Benefits Tribunal 2,290 (from 2026-04), Law Society
+  Tribunal 1,768 + 252 appeals (from 2016), Human Rights Tribunal 789 and Licence Appeal
+  Tribunal 762 (from mid-2026), OIC 350 (from 2019), and 16 small Ontario tribunals with
+  under 60 decisions each, all from 2025-2026. One `NS-unknown` row. Still no ONSC or ONCJ.
 - **Tribunals added (owner approval 2026-12-02): RPD, RAD, RLLR, SST.** These are the
   tribunals the Federal Court (IRB) and the Federal Court of Appeal (Social Security Tribunal)
   review. Same `upstream_license` notice as the courts on every row. Derived fields only, in
