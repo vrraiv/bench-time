@@ -981,6 +981,21 @@ stops. For the 243, comparing S10 entries dated up to S4's scrape date:
    linking key. No published table, chart or text names an individual judge; per-judge figures
    are published only as anonymous distributions.
 
+7. **IRB decisions to FC immigration files (S3 tribunals to S4, S10; 2026-12-02).** Key: an IRB
+   file number (`[MTV][A-C]\d-\d{5}`) named in any registry entry of the court file, matched
+   exactly to a file number in a published RPD, RAD or RLLR decision. Unit: court file x
+   tribunal decision. `gap_days` = court filing date - tribunal decision date; `status` =
+   `plausible` if 0 <= gap_days <= 75 (the leave application is due within 15 days of notice of
+   a decision made in Canada, 60 days if made abroad, IRPA s. 72(2)(b), and extensions are
+   granted; statute cited from memory), `filed_before_decision` if gap_days < 0,
+   `filed_late` otherwise. Coverage is bounded by what the IRB publishes (RPD to 2020, RAD to
+   October 2025). Held back: not hand-checked, and the join can re-identify claimants whose
+   IRB decision is published without their identity (owner to decide).
+8. **SCC decisions to SCC case pages (S3 to S13; 2026-12-02).** Key: the five-digit case number
+   in the decision's file-number field. `date_agrees` = the decision date equals the case
+   page's judgment date or written-reasons date. `out_of_frame` = case numbered before the S13
+   frame (files from 2010). Held back with the other Supreme Court tables.
+
 All linked tables are per-file or per-decision and stay in `data/processed/`.
 
 ## Representation type from the counsel-of-record block (S3, pilot 2026-11-28)

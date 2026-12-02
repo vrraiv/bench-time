@@ -181,8 +181,13 @@ request); add the real hostname once the owner confirms it.
   `gap_days` = court filing date minus tribunal decision date and `status` plausible (0–75 days),
   filed_before_decision or filed_late. S4: 83,271 dockets name an IRB file; 13,045 link to a
   published IRB decision, 11,376 plausibly (RAD 5,712 and RPD 5,673 plausible pairs; median gap
-  26 days, 10th percentile 18, consistent with the 15-day filing limit plus notice). The
-  implausible pairs (about 14%) name another stage or a related claimant's file. S10 (IMM from
+  26 days, 10th percentile 18, consistent with the 15-day filing limit in IRPA s. 72(2)(b) plus
+  time for notice; the limit is from memory, not checked this session). The implausible pairs
+  (about 14%) probably name another stage or a related claimant's file (inferred, not checked).
+  **Privacy (open, for the owner):** the IRB publishes these decisions without the claimant's
+  identity, and a Federal Court file number leads to a named applicant, so the join could
+  re-identify claimants. The join stays in `data/processed/` for research use only; nothing from
+  it is published, and the research log does not describe it in detail. S10 (IMM from
   2022): 650 files name an IRB file, 25 link (20 plausible), because the RPD set stops in 2020 and
   the RAD set in October 2025. Rates by filing year: `link_irb_fc_{s4,s10}_match_rates`, held back
   until a hand check of a sample of pairs.
@@ -518,13 +523,14 @@ to these same hosts, i.e. A2AJ is a copy of them.
   most of the latter read "Judgment dated …", a judgment without reasons. About 50 gap files
   (36 mentioning reasons, 17 naming another file, i.e. reasons filed in a lead file) are possible
   linking misses. **Checked 2026-12-02 against the refreshed A2AJ texts** (53 candidates: 36
-  whose final entry mentions reasons, 17 naming another file): 12 have their reasons under a lead
-  file that has a decision; 10 are named in a decision's full text but not in the header our
-  parser reads (consolidated files, 2010–2013 mostly); 31 are not found anywhere (26 FC
-  non-immigration, 3 IMM, 2 FCA; 10 of them decided in 2025, so reasons may still be coming).
-  The first two groups (22) are linking misses the link rules could recover by following the
-  lead file and reading the full text; the 31 could be checked one by one with the FC/FCA sites'
-  file-number search (owner's call). Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
+  whose final entry mentions reasons, 17 naming another file): **19 are confirmed linking
+  misses**, with a decision dated within 3 days of the file's judgment date: 11 whose reasons
+  were issued under a lead file (consolidated FCA appeals, 2011–2012), and 8 named in a decision's
+  full text but not in the header our parser reads. Not confirmed: 1 lead-file case (decision 125
+  days off) and 2 body-text cases (a later decision). 31 are not found anywhere (26 FC
+  non-immigration, 3 IMM, 2 FCA; 10 decided in 2025, so reasons may still be coming). The 19
+  could be recovered by following the lead file and reading the full text; the remaining 34
+  could be checked one by one with the FC/FCA sites' file-number search (owner's call). Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
   on 4,769 of about 1.04 M S10 entries, all in FC general (T) files: mostly notices of
   appearance, applications, statements of claim and other pleadings, some interlocutory orders;
   judgment entries almost never. Whether and how those documents can be downloaded has not
@@ -534,7 +540,14 @@ to these same hosts, i.e. A2AJ is a copy of them.
   Not retried, User-Agent unchanged. **Not needed for our files (local check, 2026-12-02):** of
   982 S13 files with a hearing, 940 had their decision in the 2026-11-15 A2AJ copy (943 after
   the refresh); 41 had no judgment recorded on the case page, and one was decided from the bench on 2026-05-19 with reasons to follow.
-  Leave decisions are given without reasons. Owner: leave the host alone. **Link table (built
+  Leave decisions are, as a rule, given without reasons (not checked against a source this
+  session). After the refresh, the 39 heard files without a linked decision are 34 heard in
+  2025–2026 with no judgment yet, one bench judgment with reasons to come, and 4 heard 2017–2024
+  and closed without a judgment. The certainty rests on our own files plus the exact count
+  match for 2015–2025; 2010–2014 and the site's other collections (leave-judgment lists,
+  bulletins) were not compared. Owner (2026-12-02): if we are certain there is nothing to find,
+  leave the host alone; otherwise a polite retry later. Our reading: nothing to find for our
+  files, so no retry is planned. **Link table (built
   2026-12-02):** `links/scc_decision_case.parquet` joins each SCC decision to the S13 case page
   by case number (957 decision x case pairs linked; 2,952 cite cases numbered before the S13
   frame; 3 cite a case with no page); 943 of 982 heard files are linked, and the decision date
