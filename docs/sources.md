@@ -155,6 +155,11 @@ request); add the real hostname once the owner confirms it.
   dataset's `lastModified` (one API request) and downloads a court's file again only when the
   cached copy is older; the new copy is stored beside the old one (vintage = that date) and
   `_parquet_for` uses the most recent.
+  Pilots re-run on the refreshed texts (2026-12-02): costs reads 1,781 of 1,782 Tax Court
+  decisions (+10, all 2026); gold-set accuracy unchanged. Representation: 19,092 decisions
+  (+99, mostly 2026); rule accuracy unchanged; the retrained model's weighted accuracy on
+  the gold set moved from 99.2% to 99.1% (one more rule-unknown entry wrong, within the
+  CI). No published table changed. Earlier metrics kept as `*_metrics.before_refresh.json`.
 - **Tribunals added (owner approval 2026-12-02): RPD, RAD, RLLR, SST.** These are the
   tribunals the Federal Court (IRB) and the Federal Court of Appeal (Social Security Tribunal)
   review. Same `upstream_license` notice as the courts on every row. Derived fields only, in
