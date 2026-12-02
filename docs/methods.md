@@ -1101,10 +1101,13 @@ where the simple formula gives 0). The interval is sampling error only; it does 
 reading error, which the held-out check puts at about one decision in twenty for direction.
 For the result-of-appeal table, a judgment that disposes of several appeals differently
 (some allowed, some dismissed) is a separate row, "several appeals, decided differently",
-rather than being filed under its first appeal; this was added after reading the 26 General
-Procedure judgments first shown as "allowed, costs to the Crown", which were split judgments
-of this kind, appeals allowed only in part or to the extent conceded, or motions. The result
-of the appeal has not been scored against a hand-read sample.
+rather than being filed under its first appeal, and a decision whose only result is on a
+motion is left out. Both rules were added after looking at the 26 General Procedure
+judgments first shown as "allowed, costs to the Crown": 7 were split judgments or motions.
+Of the 19 that remain, the outcome sentence of most allows the appeal only to a stated
+extent (a concession by the Crown, a recalculation on a stated basis); two say simply
+"allowed". Only the outcome sentence was read, not the reasons. The result of the appeal has
+not been scored against a hand-read sample.
 
 **Reading sheet for a person.** `costs.reading_sheet("test")` writes a blank sheet for the 60
 held-out decisions (citation, the decision link the source gives, procedure, empty columns

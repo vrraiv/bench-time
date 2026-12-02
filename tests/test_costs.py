@@ -136,22 +136,34 @@ def test_split_outcome_and_summary_tables():
     assert split["outcome"] == "split"
     d = pl.DataFrame(
         {
-            "procedure": ["general"] * 4 + ["informal"] * 2,
-            "year": [2020] * 6,
-            "kind": ["judgment"] * 3 + ["costs_ruling"] + ["judgment"] * 2,
-            "outcome": ["lost", "lost", "won", None, "lost", "lost"],
-            "direction": ["respondent", "respondent", "appellant", "appellant", "none", "silent"],
-            "amount": [None, 1000.0, None, 50000.0, None, None],
+            "procedure": ["general"] * 5 + ["informal"] * 2,
+            "year": [2020] * 7,
+            "kind": ["judgment"] * 3 + ["costs_ruling"] + ["judgment"] * 3,
+            "outcome_subject": ["appeal"] * 3 + [None, "motion", "appeal", "appeal"],
+            "outcome": ["lost", "lost", "won", None, "won", "lost", "lost"],
+            "direction": [
+                "respondent",
+                "respondent",
+                "appellant",
+                "appellant",
+                "respondent",
+                "none",
+                "silent",
+            ],
+            "amount": [None, 1000.0, None, 50000.0, None, None, None],
         },
         schema_overrides={"amount": pl.Float64, "year": pl.Int32},
     )
     t = c.summary_tables(d)
     assert "citation" not in t.columns and t["bias_statement"].null_count() == 0
     g = t.filter((pl.col("table") == "direction") & (pl.col("procedure") == "General"))
-    assert g["n"].sum() == 4 and set(g["n_total"]) == {4}
+    assert g["n"].sum() == 5 and set(g["n_total"]) == {5}
     crown = g.filter(pl.col("category") == "Costs to the Crown").row(0, named=True)
-    assert crown["share"] == 0.5 and crown["share_lo"] < 0.5 < crown["share_hi"]
+    assert crown["share"] == 0.6 and crown["share_lo"] < 0.6 < crown["share_hi"]
     res = t.filter((pl.col("table") == "result") & (pl.col("group") == "Appeal dismissed"))
     assert set(res["n_total"]) == {2}
+    # the motion-only decision is not an appeal allowed
+    won = t.filter((pl.col("table") == "result") & pl.col("group").str.starts_with("Appeal all"))
+    assert set(won["n_total"]) == {1}
     amt = t.filter(pl.col("table") == "amount")
     assert sorted(amt["median"].to_list()) == [1000.0, 50000.0]

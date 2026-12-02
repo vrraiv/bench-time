@@ -430,8 +430,9 @@ terms, two site maps, one case page); nothing parsed or stored beyond the cache.
   had already ended (a judgment, a discontinuance or a closed file earlier in the same file),
   follows a bill of costs, a costs letter or an appointment to assess costs, and is paired
   with "Acknowledgment of Withdrawal of Bill Costs" within days. It withdraws the bill of
-  costs, not the appeal. Effect, measured by re-parsing the same cached files before and
-  after: 6 of the 15 files lose a wrong `discontinuance_date` (they ended by judgment or a
+  costs, not the appeal. Effect, measured by comparing the parse of 24 November (old
+  rule) with a re-parse of the cache as refreshed on 30 November (new rule), for these 15
+  files: 6 of the 15 lose a wrong `discontinuance_date` (they ended by judgment or a
   bare outcome entry and had never been discontinued); the other 9 keep theirs, from a real
   earlier discontinuance. `final_disposition_date` changes in none of the 15, because every
   one had an earlier end event, so the duration tables are unaffected; the discontinued

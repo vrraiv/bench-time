@@ -1006,6 +1006,7 @@ def summary_tables(d: pl.DataFrame, metrics: dict | None = None) -> pl.DataFrame
     j = d.filter(
         (pl.col("procedure") == "general")
         & (pl.col("kind") == "judgment")
+        & (pl.col("outcome_subject") != "motion")
         & pl.col("outcome").is_in(list(RESULT_LABELS))
     ).with_columns(pl.col("outcome").replace_strict(RESULT_LABELS).alias("result"))
     for result in dict.fromkeys(RESULT_LABELS.values()):

@@ -223,7 +223,7 @@ display(Inputs.table(costs.filter(d => d.table === "result"), {
 }));
 ```
 
-<div class="chart-note"><p><strong>General Procedure judgments, by the result of the appeal.</strong> "Allowed" includes appeals allowed only in part or only to the extent the Crown conceded; where the Crown was awarded costs on an appeal that was allowed, the judgments we looked at were of that kind (the Crown had largely succeeded). Motions and rulings on costs alone are left out. The result is read from the judgment's own words and has not been checked against a hand-read sample.</p></div>
+<div class="chart-note"><p><strong>General Procedure judgments, by the result of the appeal.</strong> "Allowed" includes appeals allowed only in part or only to the extent the Crown conceded; where the Crown was awarded costs on an appeal that was allowed, the judgment in most of those we looked at allowed the appeal only to a stated extent (a concession, a recalculation); we read the outcome sentence only, not the reasons. Decisions on motions alone and rulings on costs alone are left out. The result is read from the judgment's own words and has not been checked against a hand-read sample.</p></div>
 
 ```js
 display(Inputs.table(costs.filter(d => d.table === "amount"), {
