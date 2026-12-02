@@ -137,6 +137,13 @@ request); add the real hostname once the owner confirms it.
   2016 (all read from English text). A self-represented side is usually left out of the FC/FCA block; Tax Court pages show it
   as blank Name/Firm fields. About 2% of entries are party headings rather than counsel. Method
   and checks: docs/methods.md, "Representation type from the counsel-of-record block".
+- **Costs disposition (added 2026-12-01, pilot).** Tax Court decisions open with the formal
+  judgment or order, which states the costs disposition ("dismissed, without costs", "costs to
+  the Respondent in accordance with the Tariff"). `estimate/costs.py` reads it in memory and
+  keeps labels only (who was awarded costs as a role, basis, amount where fixed, kind of
+  decision). Read for all but 1 of 1,772 decisions from 2016 (34 from French text); the formal
+  title line is missing in about 3%, which are read from the closing paragraph. Method and
+  checks: docs/methods.md, "Costs in Tax Court decisions".
 
 ### S4 — Refugee Law Lab "Luck of the Draw III" — **OK**
 
@@ -410,6 +417,16 @@ terms, two site maps, one case page); nothing parsed or stored beyond the cache.
 - The handoff's TCC status-at-March-31 table remains unfound, but per-file `STATUS` in the listing
   ("Case management in progress", "Ready To Be Scheduled", "Scheduled", "Heard", "Hold", "Closed")
   gives a better pending-stock breakdown at the scrape date.
+- **Costs entries (2026-12-01, from the raw cache, no requests).** The parser's entry types
+  have none for costs. A separate pass over the cached entries keeps docket, date and kind for
+  the 586 entries that concern costs (letters on costs, bills of costs, appointments for
+  taxation, certificates of costs, withdrawals, decisions on costs), on 229 files; confidential
+  files are skipped as in the parser. They record that a costs step took place, not who was
+  awarded costs or how much. Saved as `data/processed/s12/cost_entries.parquet`
+  (`estimate/costs.py`).
+- **Found while doing this, not yet fixed:** "Notice of withdrawal re: cost" (15 entries, the
+  withdrawal of a bill of costs) is typed `discontinuance` by `ENTRY_TYPES`, like a withdrawal
+  of the appeal. Its effect on discontinuance dates has not been measured.
 
 ---
 

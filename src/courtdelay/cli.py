@@ -46,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
         "pilot-representation",
         help="pilot: classify counsel of record (S3) by representation type; needs --group nlp",
     )
+    sub.add_parser(
+        "pilot-costs",
+        help="pilot: read the costs disposition of Tax Court decisions (S3); no requests",
+    )
     r = sub.add_parser("refresh", help="weekly incremental fetch of one docket host")
     r.add_argument(
         "court",
@@ -79,6 +83,15 @@ def main(argv: list[str] | None = None) -> int:
         from courtdelay.estimate.representation import pilot
 
         print(json.dumps(pilot(), indent=2))
+        return 0
+    if args.cmd == "pilot-costs":
+        import json
+
+        from courtdelay.estimate.costs import cost_entries_path, pilot, scan_cost_entries
+
+        if not cost_entries_path().exists():
+            scan_cost_entries()  # reads the cached Tax Court dockets; a few minutes, once
+        print(json.dumps(pilot(), indent=2, default=str))
         return 0
     if args.cmd == "build":
         from courtdelay.estimate.build import build_all

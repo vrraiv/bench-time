@@ -1084,3 +1084,111 @@ appellant, and the appellant was not self-represented) is in
 **Bias statement.** Published decisions only (files decided without reasons, or settled, are
 absent). Counsel of record at decision, not at filing. Descriptive. Pilot: held back, nothing
 in `site/src/data`.
+
+## Costs in Tax Court decisions (S3, pilot 2026-12-01)
+
+**Question.** When the Tax Court decides a case with reasons, who is ordered to pay costs, on
+what basis, and how much. Costs are part of what a contested appeal costs a taxpayer, and the
+"left to later submissions" cases add a step after judgment that the delay tables do not see.
+
+**Data.** Tax Court decisions from 2016 (A2AJ cache, no new requests): 1,772 decisions, English
+text for 1,738 and French only for 34. A decision opens with the formal judgment or order and
+the reasons follow. `estimate/costs.py` reads the costs disposition from that opening block,
+clause by clause; where the block says nothing about costs it reads the closing paragraphs of
+the reasons with the same rules and records which of the two supplied the label. Text is read
+in memory only: outputs carry the citation and labels, and the party is a role, never a name.
+
+**Labels (one per decision).**
+
+| Field | Values |
+| --- | --- |
+| direction | appellant (taxpayer side), respondent (Crown), none ("without costs", each side bears its own), deferred (left to submissions or agreement, nothing awarded yet), in the cause, awarded but side not read, mixed (clauses disagree), unread, silent |
+| basis | elevated (solicitor-client, substantial indemnity), lump sum (an amount is fixed), tariff, unspecified |
+| amount | the dollar figure that follows the word "costs" in the award clause; fees, disbursements and tax are not added up |
+| kind | judgment on the appeal, order, or a ruling on costs alone |
+| procedure | from the docket-number suffix: General (`G`), Informal (`I`), application (`APP`), EI/CPP/OAS |
+
+Rules, no model: the wording is a closed vocabulary. Three rules matter for reading the result:
+
+- *A bare "with costs" names nobody.* On an appeal or application the direction is inferred
+  from the result (dismissed, so respondent; allowed, so appellant) and flagged as inferred.
+  On a motion it is inferred only when the clause says whose motion it was; otherwise the
+  decision is "awarded, side not read".
+- *Recitals are skipped.* "UPON motion by the respondent for ... costs" states what was asked
+  for, not what was ordered.
+- *"Silent" is a finding, not a miss.* A miss is a decision with no judgment block and
+  nothing in the closing (1 of 1,772), or costs wording that no rule placed ("unread", 1%).
+
+**The procedure split is not optional.** The costs rules differ by procedure (Justice Laws
+site, read 2026-12-01), so a pooled share mostly measures the mix of cases:
+
+- General Procedure: costs are in the Court's discretion and may go to or against the Crown
+  (General Procedure Rules, s. 147); a lump sum may replace taxed costs; a written settlement
+  offer that is beaten leads to substantial-indemnity costs (80% of solicitor-client costs).
+- Informal Procedure, income tax: costs may go to the appellant only where the judgment cuts
+  the amount in issue by more than half (Tax Court of Canada Act, s. 18.26), and to the
+  respondent only where the appellant unduly delayed the appeal, capped by a short fee list
+  (Informal Procedure Rules, ss. 10-11). GST informal appeals have a similar rule (Act,
+  s. 18.3009).
+- EI and CPP appeals: the procedure rules have no general costs provision (contempt and
+  vexatious proceedings only).
+
+**Accuracy against hand-read samples.** Two stratified random samples were read (by the AI
+assistant, not yet by a person): 42 decisions used to adjust the rules and 60 held out and
+scored once, with the rules frozen. With strata $s \in \{\text{General}, \text{Informal},
+\text{other}\}$, $N_s$ decisions in the stratum and $k_s$ of $n_s$ sampled decisions correct,
+
+$$\hat{A} = \sum_s \frac{N_s}{N}\cdot\frac{k_s}{n_s}$$
+
+Each stratum's hit rate is weighted by the stratum's share of all decisions, because the
+sample over-represents the small strata. The interval quoted is a Wilson interval on the pooled
+count $k/n$, a rough guide only since strata are small.
+
+| Field | Held-out sample (n = 60) | Tuning sample (n = 42) |
+| --- | --- | --- |
+| direction | 57 correct; $\hat{A}$ = 94.6%; Wilson 95% 86% to 98% (General 28/30, Informal 17/18, other 12/12) | 42 (optimistic: rules were adjusted on it) |
+| kind | 54 correct; $\hat{A}$ = 89.5% | 41 |
+| amount | 3 of 4 before a fix made after scoring (see below) | 4 of 4 |
+
+The three direction errors on the held-out sample: a timetable for costs submissions read as
+"mixed" instead of deferred; a recital item ("costs of this motion") left as "unread" where the
+order is silent; and reasons saying costs *cannot* be ordered read as "mixed". The kind errors
+are decisions with no formal judgment block (the title is not read, 3% of decisions) and two
+judgments taken for costs rulings. The amount error was a tax figure earlier in the same
+clause; the rule now takes the figure after the word "costs". That change was made after the
+held-out sample was scored, so the amount field has no independent check yet: it rests on
+8 hand-read amounts and should be treated as the weakest field.
+
+**Internal check: judgment block against closing paragraph.** Where both state a costs
+disposition (939 decisions), they agree in 874 (93%). Most disagreements are the closing
+paragraph being less specific (a bare "with costs", or "submissions on costs" where the formal
+judgment already names the side), not contradictions. At least one decision in the held-out
+sample has a real conflict between the two (the formal judgment says "with costs", the
+closing says "without costs"); the formal judgment is taken as governing.
+
+**Cross-check against the docket census (S12).** The Tax Court docket entries are reduced to
+types at parse time and none concerns costs, so the cost-related entries were read once from
+the raw cache (no requests) into `data/processed/s12/cost_entries.parquet`: docket, date and
+kind (letter on costs, bill of costs, appointment for taxation, certificate of costs,
+withdrawal, decision on costs), 586 entries on 229 of about 29,900 files. Decisions linked to
+a docket file are then compared: a costs step dated after the decision should be common where
+costs were awarded with the amount left open, and rare where the judgment says "without
+costs". That is the pattern found (figures in the metrics file; Tax Court tables are held
+back). The docket entries show that a costs dispute or taxation took place and when; they do
+not say who was awarded costs or how much.
+
+**What is not measured.** Costs agreed between the parties after a "30 days to agree" clause
+(the usual course) leave no published trace, so amounts are known only where the Court fixed
+them: in about one award in five, and mostly in separate costs rulings, which are the disputed
+and larger ones. Where costs were left to submissions, the later ruling is seen only if it was
+published as its own decision; the two are not yet joined. The result of the appeal
+("allowed", "dismissed") is read from the first disposing clause and is wrong for some
+decisions with several appeals. French-only decisions (34) are read with the same rules;
+only two were in the hand-read samples.
+
+**Bias statement.** Published decisions with reasons only: files that end by consent or
+withdrawal (most Tax Court files) are absent, and so are their costs terms. Costs as ordered
+at judgment, not as finally paid or taxed. Amounts are a selected subset (fixed by the Court).
+Descriptive. Pilot: held back with the other Tax Court results, nothing in `site/src/data`;
+labels in `data/processed/s3/costs_pilot.parquet`, checks in `costs_pilot_metrics.json`.
+`uv run courtdelay pilot-costs` rebuilds both.
