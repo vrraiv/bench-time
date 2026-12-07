@@ -56,17 +56,19 @@ display(Plot.plot({
 
 ```js
 const est = km.filter(d => d.estimand === "filing -> leave decision" && d.p50_days != null);
+const estTop = d3.max(est, d => d.p50_hi ?? d.p50_days);
 display(Plot.plot({
-  y: {label: "median days (95% bootstrap CI)", grid: true}, x: {label: "filing year", tickFormat: "d"},
+  y: {label: "median days (95% CI)", grid: true}, x: {label: "filing year", tickFormat: "d"},
   marks: [
     Plot.ruleX(est, {x: "filing_year", y1: "p50_lo", y2: "p50_hi"}),
+    Plot.ruleX(est.filter(d => d.p50_hi == null), {x: "filing_year", y1: "p50_lo", y2: () => estTop, strokeDasharray: "3,3"}),
     Plot.dot(est, {x: "filing_year", y: "p50_days", tip: {channels: {n: "n", censored: "censored_share"}}})
   ]
 }));
 ```
 
 <div class="chart-note">
-<p><strong>Definition:</strong> Kaplan–Meier median days from filing to the leave decision, by filing-year cohort. Files closed before a leave decision (discontinued, cancelled) are censored at their closing date; files still open in November 2022 are censored then. Medians that the curve never reaches are omitted (recent cohorts).</p>
+<p><strong>Definition:</strong> Kaplan–Meier median days from filing to the leave decision, by filing-year cohort. Files closed before a leave decision (discontinued, cancelled) are censored at their closing date; files still open in November 2022 are censored then. Medians that the curve never reaches are omitted (recent cohorts). A dashed interval running to the top of the chart has no upper limit yet: the data cannot rule out a longer median.</p>
 <p><strong>Bias:</strong> immigration files only; events classified from docket text by pattern rules.</p>
 <p><strong>Source:</strong> Refugee Law Lab, Luck of the Draw III (CC BY-NC 4.0), scraped November 2022; fetched 2026-11-15.</p>
 </div>
@@ -85,13 +87,15 @@ const outcomes = FileAttachment("data/s10_fc_fca_file_outcomes_by_cohort.csv").c
 ```js
 const groups = ["FCA: all", "FC: all", "FC: judicial review", "FC: actions"];
 const shown = cohorts.filter(d => groups.includes(d.proceeding_group) && d.p50_days != null);
+const shownTop = d3.max(shown, d => d.p50_hi ?? d.p50_days);
 display(Plot.plot({
   marginRight: 20,
-  y: {label: "median days from filing to end of file (95% bootstrap CI)", grid: true},
+  y: {label: "median days from filing to end of file (95% CI)", grid: true},
   x: {label: "filing year", tickFormat: "d"},
   color: {legend: true, domain: groups},
   marks: [
     Plot.ruleX(shown, {x: "docket_year", y1: "p50_lo", y2: "p50_hi", stroke: "proceeding_group", strokeOpacity: 0.5}),
+    Plot.ruleX(shown.filter(d => d.p50_hi == null), {x: "docket_year", y1: "p50_lo", y2: () => shownTop, stroke: "proceeding_group", strokeOpacity: 0.5, strokeDasharray: "3,3"}),
     Plot.lineY(shown, {x: "docket_year", y: "p50_days", stroke: "proceeding_group"}),
     Plot.dot(shown, {x: "docket_year", y: "p50_days", stroke: "proceeding_group", tip: {channels: {files: "n", "still open": "censored_share"}}})
   ]
@@ -99,7 +103,7 @@ display(Plot.plot({
 ```
 
 <div class="chart-note">
-<p><strong>Definition:</strong> Kaplan–Meier median days from the filing date to the end of the court file, by filing year. <strong>These are our derivations, not the courts' statistics.</strong> Recent years are omitted until at least half the cohort has been followed long enough.</p>
+<p><strong>Definition:</strong> Kaplan–Meier median days from the filing date to the end of the court file, by filing year. <strong>These are our derivations, not the courts' statistics.</strong> Recent years are omitted until at least half the cohort has been followed long enough. A dashed interval running to the top of the chart has no upper limit yet. In the CSV, an empty upper limit beside a lower limit means the same.</p>
 
 <h4>When a file ends</h4>
 <p>At the entry the Registry marks "Final Decision", or at a discontinuance. Since 22 November 2026 a file also ends in three cases where its own entries carry no such mark:</p>

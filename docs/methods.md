@@ -23,7 +23,7 @@ Population: files by filing-year cohort (FC immigration IMM-#-YY from S4; later 
 TCC). Stages (dates from classified recorded entries): filing → leave decision (FC immigration) →
 hearing → judgment; filing → any final disposition (judgment, discontinuance, leave dismissed).
 Estimator: Kaplan–Meier survival by cohort with censoring at the scrape date (S4: November 2022);
-report median, p75, p90 with bootstrap percentile CIs (≥500 resamples); competing-risk cumulative
+report median, p75, p90 with Brookmeyer–Crowley 95% CIs (see Uncertainty conventions); competing-risk cumulative
 incidence (settle/discontinue vs adjudicate) where cohorts exceed ~200 files.
 Bias: entry classification is regex-based (unclassified share reported per cohort); S4 covers
 immigration only; sealed files dropped.
@@ -90,6 +90,23 @@ reported agreement. Selected sample (delay litigated on appeal); labelled as suc
 ## Uncertainty conventions
 
 - Sample statistics: bootstrap percentile intervals, 95 %, seed recorded.
+- Kaplan-Meier quantiles (S4, S10, S12, S13 cohort tables; from 7 December 2026): Brookmeyer–Crowley
+  95% intervals, the times $t$ with $|\hat S(t) - (1-q)| \le 1.96\,\widehat{se}(t)$, Greenwood
+  standard error (`survival.km_quantile_ci`). The lower limit is where the lower band
+  $\hat S - 1.96\,\widehat{se}$ first reaches $1-q$, the upper limit where the upper band does. When
+  the upper band never gets that low the upper limit is left empty beside a lower limit: the data
+  cannot yet rule out a quantile beyond the last ending observed (an open interval). A blank lower
+  limit only accompanies a blank estimate. Quantiles read off a tail with fewer than 20 files still
+  at risk (and under half the files a complete cohort would leave there) are blanked, since the
+  Greenwood error is unreliable there.
+  Why not the bootstrap used before: it dropped resamples whose curve never reached $1-q$, which
+  are the slow ones, so the upper limit was too low wherever the curve only just crossed $1-q$
+  (7 S10 and 4 S4 cells, now open; 4 S10 and 2 S4 cells that had a point but no interval now
+  carry an open one), and with 200 resamples the limits moved by up to
+  several hundred days with the random seed or a one-week shift in the censoring date. The
+  bootstrap, with unreached resamples counted as later than any observation
+  (`survival.bootstrap_quantiles`), agrees with Brookmeyer–Crowley on which cells are open and is
+  kept as a cross-check.
 - Census counts (StatCan, court tables): no sampling interval; show revision ranges where a later
   publication revised the figure (S5 and S7 log cross-page revisions).
 - Averages published by courts: reported as published, labelled "average (court-published)".
@@ -407,7 +424,7 @@ from a Tier 2 docket source is an owner decision.
 
 - `s12_tcc_km_by_cohort`: Kaplan-Meier time from filing to the end of the file, by file-number year
   and procedure group (General, Informal, Application, EI, CPP, OAS). Right-censored at the scrape
-  date; 200 bootstrap replicates for the 95% interval.
+  date; Brookmeyer–Crowley 95% interval (see Uncertainty conventions).
 - `s12_tcc_file_outcomes_by_cohort`: shares of files closed, heard, closed without a hearing,
   discontinued, held in abeyance, case-managed, and with an adjournment request.
 
@@ -519,7 +536,8 @@ was adopted.
 
 **Cohort tables** (`s10_fc_fca_km_by_cohort`, `s10_fc_fca_file_outcomes_by_cohort`; published, no longer held out of
 `site/src/data`). Kaplan-Meier, filing to end of file, by filing year and proceeding group,
-bootstrap 95% intervals, censored-tail rule as for S12. Median days:
+Brookmeyer–Crowley 95% intervals (bootstrap intervals before 7 December 2026), censored-tail rule
+as for S12. Median days:
 
 | Filing year | FCA all | FC all | FC judicial review | FC actions |
 |---|---|---|---|---|

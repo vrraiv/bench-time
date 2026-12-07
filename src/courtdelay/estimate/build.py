@@ -312,8 +312,10 @@ def build_s4(derived: Path, site: Path) -> None:
             start_col=start,
             event_col=event,
             censor_col="scraped",
-            n_boot=200,
             label=label,
+            # a quantile read off a tail with few files still at risk is unstable and its
+            # interval unreliable: blanked, as for the other docket sources (2026-12-07)
+            min_at_risk=20,
         )
         if t.height:
             tables.append(t)
@@ -427,7 +429,6 @@ def build_s12(derived: Path, site: Path) -> None:
         start_col="date_filed",
         event_col="final_disposition_date",
         censor_col="scraped_date",
-        n_boot=200,
         label="filing -> final disposition",
         min_at_risk=20,
         min_followed_share=0.5,
@@ -573,7 +574,6 @@ def build_s10(derived: Path, site: Path) -> None:
         start_col="date_filed",
         event_col="final_disposition_date",
         censor_col="scraped_date",
-        n_boot=200,
         label="filing -> end of file",
         min_at_risk=20,
         min_followed_share=0.5,
@@ -1223,7 +1223,6 @@ def build_scc_cases(derived: Path, site: Path) -> None:
         event_col="leave_decision_date",
         censor_col="scraped_date",
         competing_col="leave_discontinued_date",
-        n_boot=200,
         label="leave application filed -> leave decision",
         min_at_risk=20,
         min_followed_share=0.5,
