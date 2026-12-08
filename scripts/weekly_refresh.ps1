@@ -124,8 +124,10 @@ if ($backupCode -ne 0) { $failed = $true }
 # --- build the published tables and open a pull request when their data changed -------------
 # Runs in a separate git worktree kept on origin/main (sibling folder bench-time-auto) that
 # shares this checkout's data folder, so it always builds from main and never touches the
-# branch or uncommitted work in this checkout. Weekly: open-data tables only (the docket
-# sources are not re-parsed, so their tables cannot change). Monthly: first Sunday of the
+# branch or uncommitted work in this checkout. Weekly: the docket sources are not re-parsed, so
+# only the open-data tables should change; but the worktree builds from this checkout's data
+# folder, so a docket parse run here by hand since the last build shows up too, and the pull
+# request then says so. Monthly: first Sunday of the
 # month, or -Monthly: the three docket sources are parsed from the cache first (no requests to
 # the courts) and the pull request is marked for review. Owner decisions 2026-11-23.
 if (-not $NoPR) {
@@ -158,6 +160,8 @@ if (-not $NoPR) {
         & uv run --no-sync python scripts/tables_changed.py > $changedFile
         if ($LASTEXITCODE -ne 0) { throw "tables_changed failed ($LASTEXITCODE)" }
         $changed = @(Get-Content $changedFile | Where-Object { $_ })
+        # docket-based tables (court files, decision links) are only rebuilt from parsed data
+        $docket = @($changed | Where-Object { $_ -match '/(s4|s10|link)_' })
         if ($changed.Count -eq 0) {
             Write-Summary "$kind build: no published table changed; no pull request"
         } else {
@@ -182,6 +186,9 @@ if (-not $NoPR) {
                 '',
                 ($changed | ForEach-Object { "- $_" }),
                 '',
+                $(if (-not $isMonthly -and $docket.Count -gt 0) {
+                    "Docket tables changed although the weekly run does not re-parse the dockets ($($docket.Count): $($docket -join ', ')). They come from a parse run by hand on this machine since the last build; review them as for a monthly rebuild before merging.`n"
+                }),
                 "Opened by scripts/weekly_refresh.ps1 (run $stamp). Held-back tables for the review page were rebuilt in the bench-time-auto worktree; upload them with scripts/push_review_data.sh from there if wanted."
             ) | Set-Content -Encoding utf8 $body
             & gh pr create --base main --head $branch --title $title --body-file $body *>> $buildLog

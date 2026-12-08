@@ -1,10 +1,12 @@
 """List the published tables whose data changed, ignoring the fetch timestamp.
 
-Used by the monthly Statistics Canada workflow. A rebuilt table always carries a new
-``fetched_at`` value, so a plain ``git diff`` would report a change every month. This compares
-each modified CSV in ``site/src/data`` with the committed copy after dropping that column, puts
+Used by the monthly Statistics Canada workflow and scripts/weekly_refresh.ps1. A rebuilt table
+always carries a new ``fetched_at`` (open-data tables) or ``vintage`` (the S10 docket tables: the
+latest read date), so a plain ``git diff`` would report a change on every run. This compares
+each modified CSV in ``site/src/data`` with the committed copy after dropping those columns, puts
 back the committed copy when nothing else differs, and prints the paths that really changed
-(one per line; nothing when there is no change).
+(one per line; nothing when there is no change). Dates a source publishes itself
+(``page_as_of``, ``snapshot_as_of``, ``ref_date``) are data and still count.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import subprocess
 import sys
 
 DATA = "site/src/data"
-IGNORED = {"fetched_at"}
+IGNORED = {"fetched_at", "vintage"}
 
 
 def rows(text: str) -> list[dict]:
