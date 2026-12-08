@@ -101,11 +101,13 @@ display(Inputs.table(fcBench.filter(d => `${d.component}: ${d.measure}` === benc
 ```js
 const tg = ["General", "Informal", "Application"];
 const tk = tccKm.filter(d => tg.includes(d.procedure_group) && d.p50_days != null);
+const tkTop = d3.max(tk, d => d.p50_hi ?? d.p50_days);
 display(Plot.plot({
-  y: {label: "median days (95% bootstrap CI)", grid: true}, x: {label: "file year", tickFormat: "d"},
+  y: {label: "median days (95% CI)", grid: true}, x: {label: "file year", tickFormat: "d"},
   color: {legend: true, domain: tg},
   marks: [
     Plot.ruleX(tk, {x: "docket_year", y1: "p50_lo", y2: "p50_hi", stroke: "procedure_group", strokeOpacity: 0.5}),
+    Plot.ruleX(tk.filter(d => d.p50_hi == null), {x: "docket_year", y1: "p50_lo", y2: () => tkTop, stroke: "procedure_group", strokeOpacity: 0.5, strokeDasharray: "3,3"}),
     Plot.lineY(tk, {x: "docket_year", y: "p50_days", stroke: "procedure_group"}),
     Plot.dot(tk, {x: "docket_year", y: "p50_days", stroke: "procedure_group", tip: {channels: {files: "n"}}})
   ]

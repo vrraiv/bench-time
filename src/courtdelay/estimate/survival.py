@@ -1,42 +1,40 @@
-"""Kaplan–Meier duration estimates with right-censoring and bootstrap intervals (no extra deps).
+"""Kaplan–Meier duration estimates with right-censoring and confidence intervals (no extra deps).
 
-Used for docket cohorts (S4 now; S10–S12 later): durations from filing to a stage event, with
-files that have not reached the event censored at the observation (scrape) date.
+Used for docket cohorts (S4, S10–S13): durations from filing to a stage event, with files that
+have not reached the event censored at the observation (scrape) date.
 
 ``km_quantiles(durations, events, qs)`` returns the KM estimate of the requested quantiles
 (median, p75, p90 …) or None when the survival curve never drops to that level (too much
-censoring). ``bootstrap_quantiles`` resamples files with replacement and returns percentile CIs.
+censoring). ``km_quantile_ci`` gives the Brookmeyer–Crowley interval for each quantile, the one
+the published tables use; ``bootstrap_quantiles`` resamples files with replacement and is kept
+as a cross-check. In both, an upper limit of None with a lower limit present means the data do
+not reach it yet (an open interval), not that the interval is missing.
 Every output carries n, n_events and the censoring share so the reader sees how much is inferred.
 """
 
 from __future__ import annotations
 
+from statistics import NormalDist
+
 import numpy as np
 import polars as pl
+
+
+def _km_steps(durations, events) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(times, survival, at_risk, deaths) at the distinct event times, in increasing order."""
+    t = np.asarray(durations, dtype=float)
+    e = np.asarray(events, dtype=bool)
+    times, deaths = np.unique(t[e], return_counts=True)
+    at_risk = len(t) - np.searchsorted(np.sort(t), times, side="left")  # durations >= time
+    surv = np.cumprod(1.0 - deaths / at_risk)
+    return times, surv, at_risk, deaths
 
 
 def km_curve(durations: np.ndarray, events: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Return (times, survival) for the Kaplan–Meier estimator. ``events`` is 1 for observed,
     0 for censored. Times are the distinct event times in increasing order."""
-    t = np.asarray(durations, dtype=float)
-    e = np.asarray(events, dtype=bool)
-    order = np.argsort(t, kind="stable")
-    t, e = t[order], e[order]
-    uniq = np.unique(t[e])
-    n = len(t)
-    surv = np.empty(len(uniq))
-    s = 1.0
-    at_risk_idx = 0
-    for i, ti in enumerate(uniq):
-        # number at risk: durations >= ti
-        while at_risk_idx < n and t[at_risk_idx] < ti:
-            at_risk_idx += 1
-        at_risk = n - at_risk_idx
-        d = np.sum((t == ti) & e)
-        if at_risk > 0:
-            s *= 1.0 - d / at_risk
-        surv[i] = s
-    return uniq, surv
+    times, surv, _, _ = _km_steps(durations, events)
+    return times, surv
 
 
 def km_quantiles(durations, events, qs=(0.5, 0.75, 0.9)) -> dict[float, float | None]:
@@ -49,30 +47,65 @@ def km_quantiles(durations, events, qs=(0.5, 0.75, 0.9)) -> dict[float, float | 
     return out
 
 
+def km_quantile_ci(
+    durations, events, qs=(0.5, 0.75, 0.9), *, level: float = 0.95
+) -> dict[float, tuple[float | None, float | None]]:
+    """Brookmeyer–Crowley interval for each KM quantile: the times t at which the curve is not
+    significantly different from 1 - q, |S(t) - (1 - q)| <= z * se(t), with Greenwood's se. The
+    lower limit is the first time the lower band S - z*se reaches 1 - q, the upper limit the
+    first time the upper band S + z*se does. The upper limit is None (open) when the upper band
+    never gets that low: the data cannot yet rule out that the quantile lies beyond the last
+    observed ending. Deterministic, so it moves only when the data do."""
+    times, surv, at_risk, deaths = _km_steps(durations, events)
+    if not len(times):
+        return {q: (None, None) for q in qs}
+    z = NormalDist().inv_cdf(0.5 + level / 2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        greenwood = np.cumsum(deaths / (at_risk * (at_risk - deaths)))  # inf once S reaches 0
+        se = np.where(surv > 0, surv * np.sqrt(greenwood), 0.0)
+    out = {}
+    for q in qs:
+        target = 1.0 - q + 1e-9
+        lo = np.nonzero(surv - z * se <= target)[0]
+        hi = np.nonzero(surv + z * se <= target)[0]
+        out[q] = (
+            float(times[lo[0]]) if len(lo) else None,
+            float(times[hi[0]]) if len(hi) else None,
+        )
+    return out
+
+
+#: stands in for a resample's quantile that its curve never reaches (finite, so that
+#: np.quantile can interpolate towards it without producing NaN)
+_UNREACHED = 1e18
+
+
 def bootstrap_quantiles(
     durations, events, qs=(0.5, 0.75, 0.9), *, n_boot: int = 500, seed: int = 20261115, level=0.95
 ) -> dict[float, tuple[float | None, float | None]]:
+    """Percentile bootstrap of the KM quantiles. A resample whose curve never reaches 1 - q
+    counts as an infinitely late quantile (it is later than anything observed); dropping those
+    resamples would keep only the fast ones and pull the upper limit down. The upper limit is
+    None (open) when the upper percentile falls among them, both limits None when the lower
+    one does."""
     rng = np.random.default_rng(seed)
     d = np.asarray(durations, dtype=float)
     e = np.asarray(events, dtype=bool)
     n = len(d)
     draws: dict[float, list[float]] = {q: [] for q in qs}
-    reached: dict[float, int] = dict.fromkeys(qs, 0)
     for _ in range(n_boot):
         idx = rng.integers(0, n, n)
         qv = km_quantiles(d[idx], e[idx], qs)
         for q in qs:
-            if qv[q] is not None:
-                draws[q].append(qv[q])
-                reached[q] += 1
+            draws[q].append(_UNREACHED if qv[q] is None else qv[q])
     alpha = (1 - level) / 2
     out = {}
     for q in qs:
-        if reached[q] < 0.9 * n_boot:  # quantile not identified in most resamples
-            out[q] = (None, None)
-        else:
-            arr = np.asarray(draws[q])
-            out[q] = (float(np.quantile(arr, alpha)), float(np.quantile(arr, 1 - alpha)))
+        arr = np.asarray(draws[q])
+        # interpolating towards an unreached draw lands far past any real duration: open
+        lo, hi = (float(np.quantile(arr, a)) for a in (alpha, 1 - alpha))
+        lo, hi = (None if v >= _UNREACHED / 2 else v for v in (lo, hi))
+        out[q] = (lo, hi) if lo is not None else (None, None)
     return out
 
 
@@ -84,6 +117,7 @@ def cohort_table(
     event_col: str,
     censor_col: str,
     qs=(0.5, 0.75, 0.9),
+    interval: str = "brookmeyer-crowley",
     n_boot: int = 300,
     min_n: int = 30,
     label: str = "",
@@ -96,7 +130,9 @@ def cohort_table(
     """KM quantiles per cohort. Rows with a null start are dropped; rows with a null event date are
     censored at ``competing_col`` when that is set and non-null (a competing terminal event, e.g.
     a discontinuance before any leave decision: cause-specific convention), else at
-    ``censor_col`` (the observation date; must be non-null). ``n_competing`` is reported."""
+    ``censor_col`` (the observation date; must be non-null). ``n_competing`` is reported.
+    Intervals are Brookmeyer–Crowley by default (``interval="bootstrap"`` for the percentile
+    bootstrap with ``n_boot`` resamples); an empty upper limit beside a lower limit is open."""
     rows = []
     for cohort, sub in df.group_by(cohort_col, maintain_order=True):
         key = cohort[0] if isinstance(cohort, tuple) else cohort
@@ -130,7 +166,12 @@ def cohort_table(
         if len(dur) < min_n:
             continue
         qv = km_quantiles(dur, ev, qs)
-        ci = bootstrap_quantiles(dur, ev, qs, n_boot=n_boot)
+        if interval == "brookmeyer-crowley":
+            ci = km_quantile_ci(dur, ev, qs)
+        elif interval == "bootstrap":
+            ci = bootstrap_quantiles(dur, ev, qs, n_boot=n_boot)
+        else:
+            raise ValueError(f"unknown interval {interval!r}")
         row = {
             cohort_col: key,
             "n": int(len(dur)),

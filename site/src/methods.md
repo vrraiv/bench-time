@@ -8,7 +8,7 @@ The full definitions live in `docs/methods.md` in the repository. In short:
 
 ## Durations from court files
 
-- **Estimator.** Kaplan–Meier by filing-year cohort. Files still open are censored at the date we last read them. Medians, 75th and 90th percentiles carry bootstrap 95% intervals.
+- **Estimator.** Kaplan–Meier by filing-year cohort. Files still open are censored at the date we last read them. Medians, 75th and 90th percentiles carry 95% intervals (Brookmeyer–Crowley, from the curve's standard error). Where the data do not yet reach an upper limit, it is left empty: the true value could lie beyond the longest ending observed so far. Percentiles resting on fewer than 20 files still open at that point are not shown.
 - **When a file ends.** Federal Court and Federal Court of Appeal: at the entry the Registry marks "Final Decision", otherwise at a discontinuance. Files with neither are treated as still open. Tax Court: the court's own status field decides whether a file is open.
 - **What is left out.** Tribunal decisions and certificates registered with the Federal Court for enforcement are not proceedings the court decides, and are excluded (about 3,200 files).
 - **Cohorts still filling.** A quantile is blanked when fewer than half of the cohort's files have been followed long enough to reach it, or when too few files remain at risk.

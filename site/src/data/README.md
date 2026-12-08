@@ -19,4 +19,9 @@ party names, no decision texts and no per-file docket records. Each table carrie
 
 Use is non-commercial (inherited from the CC BY-NC and court terms above).
 
+Kaplan-Meier tables (`s4_..._km_by_cohort`, `s10_..._km_by_cohort`): the `p50`, `p75`, `p90` columns
+carry Brookmeyer–Crowley 95% limits (`_lo`, `_hi`). An empty `_hi` beside a filled `_lo` means the
+data do not yet reach an upper limit (an open interval), not a missing value. An empty estimate,
+with both limits empty, means the quantile is not reached or rests on too few files still open.
+
 `source_vintage.json` records, for each open-data source refreshed on GitHub Actions, the fetch date of the data behind the committed tables. `courtdelay build` leaves a source's tables alone when the local copy of that source is older.

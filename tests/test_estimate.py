@@ -190,3 +190,91 @@ def test_cohort_table_blanks_quantiles_of_a_cohort_still_filling():
     kw = dict(cohort_col="cohort", start_col="start", event_col="end", censor_col="obs", n_boot=20)
     assert cohort_table(df, **kw)["p50_days"][0] == 400  # Kaplan-Meier alone reports it
     assert cohort_table(df, min_followed_share=0.5, **kw)["p50_days"][0] is None
+
+
+def _km_reference(durations, events):
+    """The original loop form of the Kaplan-Meier estimator, kept to pin the vectorised one."""
+    t, e = np.asarray(durations, dtype=float), np.asarray(events, dtype=bool)
+    order = np.argsort(t, kind="stable")
+    t, e = t[order], e[order]
+    uniq = np.unique(t[e])
+    surv, s, i = np.empty(len(uniq)), 1.0, 0
+    for k, ti in enumerate(uniq):
+        while i < len(t) and t[i] < ti:
+            i += 1
+        s *= 1.0 - np.sum((t == ti) & e) / (len(t) - i)
+        surv[k] = s
+    return uniq, surv
+
+
+def test_km_curve_matches_reference_loop_with_ties():
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        d = rng.integers(0, 60, 300).astype(float)  # many tied durations
+        e = rng.random(300) < 0.7
+        a, b = survival.km_curve(d, e), _km_reference(d, e)
+        assert np.array_equal(a[0], b[0]) and np.allclose(a[1], b[1], rtol=0, atol=1e-12)
+
+
+def _plateau_sample():
+    """A cohort whose curve only just crosses 0.10: 91 of 100 files end by day 91, the rest are
+    still open at day 100. p90 is reached (S = 0.10 at day 90), but the data cannot bound it
+    from above."""
+    d = np.concatenate([np.arange(1, 92), np.full(9, 100.0)])
+    e = np.concatenate([np.ones(91, bool), np.zeros(9, bool)])
+    return d, e
+
+
+def test_brookmeyer_crowley_brackets_the_estimate():
+    rng = np.random.default_rng(0)
+    d = rng.exponential(200, 400).round()
+    e = rng.random(400) < 0.85
+    est = survival.km_quantiles(d, e)
+    ci = survival.km_quantile_ci(d, e)
+    for q, (lo, hi) in ci.items():
+        assert lo is not None and hi is not None and lo <= est[q] <= hi
+    # wider at a 99% level, never narrower
+    wide = survival.km_quantile_ci(d, e, level=0.99)
+    assert all(wide[q][0] <= ci[q][0] and wide[q][1] >= ci[q][1] for q in ci)
+
+
+def test_upper_limit_open_when_curve_barely_reaches_the_quantile():
+    d, e = _plateau_sample()
+    assert survival.km_quantiles(d, e, (0.9,))[0.9] == 90
+    lo, hi = survival.km_quantile_ci(d, e, (0.9,))[0.9]
+    assert lo is not None and lo <= 90 and hi is None
+    # the bootstrap agrees once resamples that never reach the quantile count as late ones
+    blo, bhi = survival.bootstrap_quantiles(d, e, (0.9,), n_boot=200)[0.9]
+    assert blo is not None and bhi is None
+
+
+def test_brookmeyer_crowley_close_to_bootstrap_on_a_large_cohort():
+    rng = np.random.default_rng(1)
+    d = rng.exponential(300, 2000).round()
+    e = rng.random(2000) < 0.9
+    bc = survival.km_quantile_ci(d, e)
+    bs = survival.bootstrap_quantiles(d, e, n_boot=400)
+    est = survival.km_quantiles(d, e)
+    for q in bc:
+        for a, b in zip(bc[q], bs[q], strict=True):
+            assert abs(a - b) <= 0.05 * est[q]
+
+
+def test_cohort_table_reports_open_upper_limit():
+    d, e = _plateau_sample()
+    filed = date(2020, 1, 1)
+    day = filed.toordinal()
+    df = pl.DataFrame(
+        {
+            "cohort": [2020] * len(d),
+            "filed": [filed] * len(d),
+            "ev": [
+                date.fromordinal(day + int(x)) if y else None for x, y in zip(d, e, strict=True)
+            ],
+            "scraped": [date.fromordinal(day + 100)] * len(d),
+        }
+    )
+    r = survival.cohort_table(
+        df, cohort_col="cohort", start_col="filed", event_col="ev", censor_col="scraped"
+    ).row(0, named=True)
+    assert r["p90_days"] == 90 and r["p90_lo"] is not None and r["p90_hi"] is None
