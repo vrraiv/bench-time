@@ -34,7 +34,11 @@
 #
 # data/raw holds party names in raw court responses and decision texts; restic encrypts before
 # anything leaves the PC. The open-data repository holds only Tier 1 open-data sources.
-# Snapshots are never pruned by this script. A successful primary backup writes its start time
+# Snapshots are never pruned by this script. The primary bucket has indefinite R2 bucket-lock
+# rules on data/, index/, snapshots/, keys/ and config (owner decision 2026-12-18): restic can add
+# to them but nothing can delete or overwrite them, so `restic forget`, `prune` and
+# `repair index` fail there by design; only locks/ stays writable. Removing a rule takes the
+# owner (wrangler r2 bucket lock remove). A successful primary backup writes its start time
 # to data/.last_backup, which scripts/backup_if_changed.ps1 compares against.
 set -euo pipefail
 

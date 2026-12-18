@@ -37,9 +37,10 @@ password manager, and none of it is stored here (header of `scripts/backup.sh`):
   GitHub workflows restore their cache from it and save their responses and request logs to it.
 
 Docket pages that are re-checked are replaced in the cache, so their earlier states exist only in
-the snapshots; nothing is ever pruned. With the code in this repository and a restored
-`data/raw`, `uv run courtdelay fetch <source> --no-fetch` and `uv run courtdelay build` rebuild
-every table.
+the snapshots; nothing is ever pruned, and R2 bucket-lock rules on `bench-time-backup` stop the
+backup's data, index, snapshots and keys from being deleted or overwritten by anyone. With the
+code in this repository and a restored `data/raw`, `uv run courtdelay fetch <source> --no-fetch`
+and `uv run courtdelay build` rebuild every table; `scripts/backup.sh restore-test` checks that.
 
 ## Scheduled refreshes
 
