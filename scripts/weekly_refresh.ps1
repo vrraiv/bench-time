@@ -131,6 +131,8 @@ foreach ($b in @(
     Write-Summary "backup $($b.Cmd) finished, exit code $code"
     if ($code -ne 0) { $failed = $true }
 }
+# bucket sizes and the account total against the R2 free allowance; informational only
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'storage_summary.ps1') 2>$null | ForEach-Object { Write-Summary $_ }
 }  # end of the -BuildOnly skip
 
 # --- build the published tables and open a pull request when their data changed -------------
