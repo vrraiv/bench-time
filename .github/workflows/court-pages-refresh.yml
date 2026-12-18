@@ -23,6 +23,14 @@
 # behind the tables. A local build whose copy of a source is older than that date leaves the
 # source's tables alone and says so; the weekly refresh on the owner's machine re-requests these
 # pages, or run  uv run courtdelay fetch s8 --refresh  (likewise s5, s7, s9) to catch up at once.
+#
+# Cache and provenance (owner decision 2026-12-18): the run restores the open-data cache from the
+# private R2 bucket bench-time-opendata, requests the pages again (--refresh), and saves its raw
+# responses and its request log back there (scripts/ci_opendata_cache.sh). That repository holds
+# open-data sources only and has its own password. It refuses to start on Sunday night, when the
+# owner's machine is refreshing the same sources on the same hosts (www.scc-csc.ca, www.fct-cf.ca).
+# Secrets: RESTIC_OPENDATA_REPOSITORY, RESTIC_OPENDATA_PASSWORD, R2_OPENDATA_ACCESS_KEY_ID,
+# R2_OPENDATA_SECRET_ACCESS_KEY.
 name: Court statistics pages refresh
 
 on:
@@ -32,35 +40,59 @@ permissions:
   contents: write
   pull-requests: write
 
+# shared with statcan-refresh.yml: one run at a time saves to the open-data cache
 concurrency:
-  group: court-pages-refresh
+  group: opendata-refresh
   cancel-in-progress: false
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      RESTIC_REPOSITORY: ${{ secrets.RESTIC_OPENDATA_REPOSITORY }}
+      RESTIC_PASSWORD: ${{ secrets.RESTIC_OPENDATA_PASSWORD }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_OPENDATA_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_OPENDATA_SECRET_ACCESS_KEY }}
     steps:
+      - name: Not while the owner's machine refreshes (Sunday 22:00 to Monday 06:00, Toronto)
+        run: |
+          dow=$(TZ=America/Toronto date +%u); hour=$(TZ=America/Toronto date +%H)
+          if { [ "$dow" = 7 ] && [ "$hour" -ge 22 ]; } || { [ "$dow" = 1 ] && [ "$hour" -lt 6 ]; }; then
+            echo "The Sunday refresh may be using these hosts; run again after 06:00 Monday."; exit 1
+          fi
+      - name: Cache folder outside the checkout
+        run: |
+          echo "CACHE_ROOT=$RUNNER_TEMP/cache" >> "$GITHUB_ENV"
+          echo "COURTDELAY_DATA_DIR=$RUNNER_TEMP/cache/data" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - name: Install
-        run: uv sync --frozen
+        run: |
+          uv sync --frozen
+          bash scripts/ci_opendata_cache.sh install
+      - name: Restore the open-data cache
+        id: restore
+        run: bash scripts/ci_opendata_cache.sh restore
       - name: Supreme Court statistics (S5)
         id: s5
         continue-on-error: true
-        run: uv run courtdelay fetch s5
+        run: uv run courtdelay fetch s5 --refresh
       - name: Ontario Court of Justice statistics (S7)
         id: s7
         continue-on-error: true
-        run: uv run courtdelay fetch s7
+        run: uv run courtdelay fetch s7 --refresh
       - name: Federal Court and Federal Court of Appeal summaries (S8)
         id: s8
         continue-on-error: true
-        run: uv run courtdelay fetch s8
+        run: uv run courtdelay fetch s8 --refresh
       - name: Federal judicial vacancies (S9)
         id: s9
         continue-on-error: true
-        run: uv run courtdelay fetch s9
+        run: uv run courtdelay fetch s9 --refresh
+      - name: Save responses and the request log to the open-data cache
+        if: always() && steps.restore.outcome == 'success'
+        run: bash scripts/ci_opendata_cache.sh save
       - name: Build tables
         run: uv run courtdelay build
       - name: Find tables whose data changed

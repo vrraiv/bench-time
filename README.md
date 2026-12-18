@@ -18,28 +18,42 @@ uv run courtdelay fetch s9 --no-fetch   # re-parse cached raw files only
 ```
 
 `data/manifest.jsonl` (also gitignored; backed up with the raw files); processed Parquet goes to `data/processed/` (gitignored).
-`data/manifest.jsonl`; processed Parquet goes to `data/processed/` (gitignored).
 
 ## Backups
 
-`scripts/backup.sh` makes encrypted restic backups of `data/raw` and the request log. It reads the
-backup location from the `COURTDELAY_RESTIC_REPOSITORY` environment variable (a project-specific
-name, so other projects on the same machine cannot write here by accident) and the password from a file
-outside the repository; neither is stored here. With the code in this repository and a restored
+`scripts/backup.sh` makes encrypted restic backups of `data/raw`, `data/processed`, the request log
+and `data/review`. restic encrypts everything before it leaves the machine. Three repositories,
+each named by a project-specific environment variable (so other projects on the same machine
+cannot write here by accident); passwords live in files outside the repository and in the owner's
+password manager, and none of it is stored here (header of `scripts/backup.sh`):
+
+- **Primary** (`COURTDELAY_RESTIC_REPOSITORY`): the private R2 bucket `bench-time-backup`.
+  `scripts/backup_if_changed.ps1` runs hourly from Windows Task Scheduler and backs up when the
+  data changed since the last good backup; the weekly refresh backs up when its crawls end.
+- **Secondary** (`COURTDELAY_RESTIC_SECONDARY`): the OneDrive folder used until 2026-12-18, kept as
+  a weekly second copy. `scripts/backup.sh migrate` copied its full snapshot history to the primary.
+- **Open data** (`COURTDELAY_RESTIC_OPENDATA_REPOSITORY`): the private R2 bucket
+  `bench-time-opendata`, holding only the six Tier 1 open-data sources, with its own password. The
+  GitHub workflows restore their cache from it and save their responses and request logs to it.
+
+Docket pages that are re-checked are replaced in the cache, so their earlier states exist only in
+the snapshots; nothing is ever pruned. With the code in this repository and a restored
 `data/raw`, `uv run courtdelay fetch <source> --no-fetch` and `uv run courtdelay build` rebuild
 every table.
 
 ## Scheduled refreshes
 
-Three refreshes run on their own; none of them commits to `main`.
+None of the refreshes commits to `main`.
 
 - **Weekly, on the owner's machine** (`scripts/weekly_refresh.ps1`, Sunday night): the court-file
   sources (Federal Court and Federal Court of Appeal, Tax Court, Supreme Court), then the
-  open-data pages below once more, then a backup.
-- **Monthly, on GitHub Actions** (`.github/workflows/statcan-refresh.yml`): Statistics Canada tables.
-- **Quarterly, on GitHub Actions** (`.github/workflows/court-pages-refresh.yml`): the statistics
-  pages the courts publish (Supreme Court, Ontario Court of Justice, Federal Court, Federal Court
-  of Appeal) and federal judicial vacancies.
+  open-data pages below once more, then the backups.
+- **On GitHub Actions, run by hand** when the owner's machine is off: Statistics Canada tables
+  (`.github/workflows/statcan-refresh.yml`) and the statistics pages the courts publish (Supreme
+  Court, Ontario Court of Justice, Federal Court, Federal Court of Appeal) and federal judicial
+  vacancies (`.github/workflows/court-pages-refresh.yml`). They start from the open-data backup,
+  save what they download back to it, and refuse to start on Sunday night while the owner's
+  machine is using the same sites.
 
 The GitHub runs open a pull request only when a published table's data has changed. The pull
 request also updates `site/src/data/source_vintage.json`, the fetch date of the data behind the

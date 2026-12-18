@@ -10,6 +10,11 @@ Held-back results (Tax Court, appeal chains, Supreme Court, pending-file counts,
 
 **Kinds of entry:** _Data_ (coverage and collection) · _Definitions_ (how a file, event or count is defined) · _Results_ · _Decision_ (by the project lead) · _Open_ (questions not yet settled).
 
+## 2026-12-18
+
+- _Decision_: The project's data is now backed up to private cloud storage, locked with a key before it leaves the project lead's computer, within an hour of any change instead of once a week; the earlier weekly copy is kept as a second copy, and all past backups were carried over. This matters for the research because the court sites show only the current state of a file: earlier states of the files we re-check each week survive only in these backups. The project lead decided that the storage need not be in Canada, since the records come from open courts.
+- _Data_: The refreshes that can run on GitHub when the project lead's computer is off (Statistics Canada and the courts' own statistics pages) now keep the pages they download and their request records, in a separate backup that holds only these open-data sources. Before, those pages were discarded after each run.
+
 ## 2026-12-07
 
 - _Data_: The monthly re-reading of the Federal Court and Federal Court of Appeal files added a week of new filings and endings. The 2026 Federal Court cohort grew from 3,812 to 3,894 files and the appeal court's from 386 to 395; older cohorts gained a few endings each and no file counts changed.
