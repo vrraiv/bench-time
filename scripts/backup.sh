@@ -3,7 +3,11 @@
 #
 #   scripts/backup.sh                   back up data/raw, data/processed, data/manifest.jsonl and
 #                                       data/review to the primary repository, then a quick check
+#   scripts/backup.sh hourly            the same without the repository check (backup_if_changed.ps1)
 #   scripts/backup.sh secondary         the same backup to the secondary repository (weekly copy)
+#   scripts/backup.sh restore-test [folder]   restore data/raw into an empty folder, re-parse every
+#                                       source from it with --no-fetch and compare the parsed
+#                                       tables' row counts with data/processed (slow; monthly)
 #   scripts/backup.sh opendata          back up the open-data sources only to the open-data
 #                                       repository that the GitHub workflows restore from
 #   scripts/backup.sh verify            deeper check of the primary: read 5% of packs + restore 25
@@ -94,21 +98,24 @@ opendata() {
   "$RESTIC" -r "$COURTDELAY_RESTIC_OPENDATA_REPOSITORY" --password-file "$OPENDATA_PW" "$@"
 }
 
-full_backup() {  # full_backup <restic wrapper>
+full_backup() {  # full_backup <restic wrapper> [nocheck]
   # the request log sits beside data/raw and is not in git: back it up with the raw files;
   # data/processed is rebuilt from raw but holds the research-only links (encrypted here);
   # data/review holds the practitioner's question list (hand-maintained, gitignored)
   local paths=(data/raw data/manifest.jsonl)
   for p in data/manifest.d data/processed data/review; do [ -e "$p" ] && paths+=("$p"); done
-  "$1" backup "${paths[@]}" --tag bench-time --host bench-time-local \
+  # --group-by host: the last snapshot from this machine is the parent even when the list of
+  # paths changed (otherwise restic re-reads all of data/raw, about 20 minutes)
+  "$1" backup "${paths[@]}" --tag bench-time --host bench-time-local --group-by host \
     --exclude "data/raw/**/*.part"
-  "$1" check
+  # the structural check reads the repository's index and trees; weekly, not hourly
+  [ "${2:-}" = nocheck ] || "$1" check
   "$1" snapshots --latest 3
 }
 
 cmd="${1:-backup}"
 case "$cmd" in
-  backup|verify|list|init|migrate|secondary)
+  backup|hourly|restore-test|verify|list|init|migrate|secondary)
     need COURTDELAY_RESTIC_REPOSITORY
     PRIMARY_PW="$(password_file RESTIC_PASSWORD_FILE "$HOME_DIR/.restic-courtdelay")"
     if uses_s3 "$COURTDELAY_RESTIC_REPOSITORY" "${COURTDELAY_RESTIC_SECONDARY:-}"; then r2_credentials; fi
@@ -139,10 +146,32 @@ case "$cmd" in
     echo "snapshots: secondary $(secondary snapshots --json | grep -o '"short_id"' | wc -l)," \
       "primary $(primary snapshots --json | grep -o '"short_id"' | wc -l)"
     ;;
-  backup)
+  backup|hourly)
     started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    full_backup primary
+    if [ "$cmd" = hourly ]; then full_backup primary nocheck; else full_backup primary; fi
     printf '%s\n' "$started" > data/.last_backup
+    ;;
+  restore-test)
+    # restore data/raw from the latest snapshot into an empty folder, re-parse every source from
+    # it with no requests (--no-fetch), and compare the row counts of each parsed table with
+    # data/processed. This checks the backup end to end, not against sidecars on this disk.
+    target="${2:-${TEMP:-/tmp}/courtdelay-restore-test}"
+    if [ -e "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+      echo "$target is not empty; remove it or name another folder"; exit 2
+    fi
+    mkdir -p "$target"
+    # MSYS_NO_PATHCONV stops Git Bash rewriting "/data/raw" into a C:\ path (restores nothing)
+    MSYS_NO_PATHCONV=1 primary restore latest --target "$target" \
+      --include /data/raw --include /data/manifest.jsonl
+    n="$(find "$target/data/raw" -type f 2>/dev/null | wc -l)"
+    echo "restored $n files under data/raw"
+    [ "$n" -gt 0 ] || { echo "nothing restored"; exit 1; }
+    # "all" leaves out the Tier 2 docket sources; parse them by name, as the monthly rebuild does
+    for s in all s10 s12 s13; do
+      COURTDELAY_DATA_DIR="$target/data" uv run --no-sync courtdelay fetch "$s" --no-fetch
+    done
+    uv run --no-sync python scripts/compare_processed.py data/processed "$target/data/processed"
+    echo "restore test passed; delete $target when done"
     ;;
   secondary)
     need COURTDELAY_RESTIC_SECONDARY
@@ -175,6 +204,6 @@ case "$cmd" in
     primary snapshots
     ;;
   *)
-    echo "usage: $0 [backup|secondary|opendata|verify|list|migrate|init|opendata-init]"; exit 2
+    echo "usage: $0 [backup|hourly|secondary|opendata|verify|restore-test [folder]|list|migrate|init|opendata-init]"; exit 2
     ;;
 esac

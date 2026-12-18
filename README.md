@@ -31,7 +31,7 @@ password manager, and none of it is stored here (header of `scripts/backup.sh`):
   `scripts/backup_if_changed.ps1` runs hourly from Windows Task Scheduler and backs up when the
   data changed since the last good backup; the weekly refresh backs up when its crawls end.
 - **Secondary** (`COURTDELAY_RESTIC_SECONDARY`): the OneDrive folder used until 2026-12-18, kept as
-  a weekly second copy. `scripts/backup.sh migrate` copied its full snapshot history to the primary.
+  a weekly second copy. `scripts/backup.sh migrate` copies its full snapshot history to the primary.
 - **Open data** (`COURTDELAY_RESTIC_OPENDATA_REPOSITORY`): the private R2 bucket
   `bench-time-opendata`, holding only the six Tier 1 open-data sources, with its own password. The
   GitHub workflows restore their cache from it and save their responses and request logs to it.

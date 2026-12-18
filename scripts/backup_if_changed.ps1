@@ -59,7 +59,7 @@ Write-Log "backing up; $what"
 # Git's bash, not the WSL launcher that plain `bash` resolves to on Windows
 $gitBash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'bin\bash.exe'
 $out = Join-Path $logDir "hourly_backup_$(Get-Date -Format 'yyyy-MM-dd_HHmm').log"
-& $gitBash scripts/backup.sh *> $out
+& $gitBash scripts/backup.sh hourly *> $out
 $code = $LASTEXITCODE
 if ($code -eq 0) {
     Remove-Item $out  # keep the detailed log only when something went wrong

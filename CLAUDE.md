@@ -50,6 +50,13 @@ The owner is an economist and a technical collaborator. Plan briefly, build, com
   `data/manifest.jsonl` (append-only: url, fetched_at, sha256, status; gitignored and backed up
   with `data/raw`, owner decision 2026-11-19). Only 2xx responses
   are served from cache. Nothing is fetched twice.
+- Backups (owner, 2026-12-18): restic, encrypted on the PC, to the private R2 bucket
+  `bench-time-backup` (Canadian residency not required: open-court records), hourly when data
+  changed (`scripts/backup_if_changed.ps1`) and after each Sunday crawl; the OneDrive repository is
+  a weekly second copy; nothing is pruned. GitHub runs touch only the open-data repository
+  (`bench-time-opendata`, its own password and R2 key, Tier 1 sources only) and keep their request
+  logs as `data/manifest.d/gha-<run>.jsonl`. Never give CI the main repository's password or a key
+  that reaches `bench-time-backup`.
 - If a host returns 403/429 or a bot challenge: stop, record it in `docs/sources.md`, report.
   Do not change User-Agent or switch to a browser to get around it.
 

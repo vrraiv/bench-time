@@ -38,7 +38,10 @@ case "${1:-}" in
   restore)
     : "${CACHE_ROOT:?}"
     mkdir -p "$CACHE_ROOT/data"
-    if restic snapshots --latest 1 --json | grep -q '"short_id"'; then
+    # a restic error (bad key, wrong password, unreachable bucket) stops the run here; only an
+    # empty repository starts from an empty cache
+    snaps="$(restic snapshots --latest 1 --json)"
+    if printf '%s' "$snaps" | grep -q '"short_id"'; then
       restic restore latest --target "$CACHE_ROOT"
       for s in $OPENDATA_SOURCES; do
         n=$(find "$CACHE_ROOT/data/raw/$s" -type f 2>/dev/null | wc -l)
