@@ -38,7 +38,11 @@ password manager, and none of it is stored here (header of `scripts/backup.sh`):
 
 Docket pages that are re-checked are replaced in the cache, so their earlier states exist only in
 the snapshots; nothing is ever pruned, and R2 bucket-lock rules on `bench-time-backup` stop the
-backup's data, index, snapshots and keys from being deleted or overwritten by anyone. With the
+backup's data, index, snapshots and keys from being deleted or overwritten by anyone. Known
+gap (owner, 2026-12-18): the preview deploy's `CLOUDFLARE_API_TOKEN` has account-wide R2 admin
+rights, so in principle it could remove the lock rules; it cannot read the encrypted backup, and
+the OneDrive copy is outside Cloudflare. Closing it means a separate bucket-scoped token for the
+deploy's R2 step. With the
 code in this repository and a restored `data/raw`, `uv run courtdelay fetch <source> --no-fetch`
 and `uv run courtdelay build` rebuild every table; `scripts/backup.sh restore-test` checks that.
 
