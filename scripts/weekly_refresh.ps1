@@ -21,7 +21,8 @@
 #
 # Needs the user environment variables
 # COURTDELAY_CONTACT (court sites are refused without it) and COURTDELAY_RESTIC_REPOSITORY
-# (backup).
+# (backup); optional COURTDELAY_RESTIC_SECONDARY and COURTDELAY_RESTIC_OPENDATA_REPOSITORY (see
+# scripts/backup.sh). Between Sunday runs, scripts/backup_if_changed.ps1 backs up hourly.
 #
 # Last step: build the published tables and open a pull request if their data changed (weekly:
 # open-data tables; first Sunday of the month: dockets re-parsed too, PR for review). See the
@@ -82,7 +83,7 @@ if ($DryRun) {
     foreach ($src in $openData) {
         Write-Summary "would run after the court refreshes: uv run --no-sync courtdelay fetch $src --refresh"
     }
-    Write-Summary 'would run: bash scripts/backup.sh'
+    Write-Summary 'would run: bash scripts/backup.sh (then secondary and opendata when configured)'
     if (-not $NoPR) {
         $what = if ($isMonthly) { 'parse s10, s12, s13 from the cache, then build' } else { 'build' }
         Write-Summary "would $what in the bench-time-auto worktree (origin/main) and open a PR if published tables changed"
@@ -119,6 +120,19 @@ if (-not (Test-Path $gitBash)) {
 $backupCode = $LASTEXITCODE
 Write-Summary "backup finished, exit code $backupCode"
 if ($backupCode -ne 0) { $failed = $true }
+# weekly second copy (the OneDrive folder) and the open-data repository the GitHub workflows
+# restore from; each only when its variable is set (owner decision 2026-12-18)
+foreach ($b in @(
+        @{ Cmd = 'secondary'; Var = 'COURTDELAY_RESTIC_SECONDARY' },
+        @{ Cmd = 'opendata'; Var = 'COURTDELAY_RESTIC_OPENDATA_REPOSITORY' })) {
+    if (-not [Environment]::GetEnvironmentVariable($b.Var)) { continue }
+    & $gitBash scripts/backup.sh $b.Cmd *> (Join-Path $logDir "weekly_${stamp}_backup_$($b.Cmd).log")
+    $code = $LASTEXITCODE
+    Write-Summary "backup $($b.Cmd) finished, exit code $code"
+    if ($code -ne 0) { $failed = $true }
+}
+# bucket sizes and the account total against the R2 free allowance; informational only
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'storage_summary.ps1') 2>$null | ForEach-Object { Write-Summary $_ }
 }  # end of the -BuildOnly skip
 
 # --- build the published tables and open a pull request when their data changed -------------

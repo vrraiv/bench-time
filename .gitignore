@@ -239,6 +239,9 @@ progress/
 
 # request log: local provenance record, backed up with data/raw, not published
 data/manifest.jsonl
+# request logs of GitHub runs (restored from the open-data backup) and the hourly backup marker
+data/manifest.d/
+data/.last_backup
 
 # held-back tables for the access-gated preview site only (owner decision 2026-11-19)
 site/src/review-data/
