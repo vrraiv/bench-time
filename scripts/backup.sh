@@ -74,7 +74,8 @@ r2_credentials() {  # export the R2 keys for restic's s3 backend
   local f="$HOME_DIR/.courtdelay-r2"
   if { [ -z "$id" ] || [ -z "$secret" ]; } && [ -f "$f" ]; then
     # read KEY=value lines; the file is never executed
-    while IFS='=' read -r k v; do
+    # "|| [ -n "$k" ]": also read a last line that has no line ending
+    while IFS='=' read -r k v || [ -n "$k" ]; do
       v="${v%$'\r'}"
       case "$k" in
         COURTDELAY_R2_ACCESS_KEY_ID) [ -n "$id" ] || id="$v" ;;
