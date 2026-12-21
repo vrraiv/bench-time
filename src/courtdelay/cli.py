@@ -50,6 +50,14 @@ def main(argv: list[str] | None = None) -> int:
         "pilot-costs",
         help="pilot: read the costs disposition of Tax Court decisions (S3); no requests",
     )
+    sub.add_parser(
+        "pilot-appeal-benchmark",
+        help="pilot: hearing dates of the BC, NS, NL and Yukon courts of appeal (S3); no requests",
+    )
+    sub.add_parser(
+        "pilot-s11b",
+        help="pilot: select ONCA s. 11(b) decisions (S3), write the hand-coding sheet; no requests",
+    )
     r = sub.add_parser("refresh", help="weekly incremental fetch of one docket host")
     r.add_argument(
         "court",
@@ -92,6 +100,19 @@ def main(argv: list[str] | None = None) -> int:
         if not cost_entries_path().exists():
             scan_cost_entries()  # reads the cached Tax Court dockets; a few minutes, once
         print(json.dumps(pilot(), indent=2, default=str))
+        return 0
+    if args.cmd == "pilot-s11b":
+        import json
+
+        from courtdelay.estimate import delay_attribution
+
+        print(json.dumps(delay_attribution.run_pilot(), indent=2))
+        return 0
+    if args.cmd == "pilot-appeal-benchmark":
+        from courtdelay.estimate import appeal_benchmark
+
+        out = appeal_benchmark.scan()
+        print(f"{out.height} decisions written to data/processed/s3/appeal_courts_meta.parquet")
         return 0
     if args.cmd == "build":
         from courtdelay.estimate.build import build_all
