@@ -774,8 +774,11 @@ in December 2024: 2025 exists only in the failing 2025 block and in the 2026 edi
 consecutive editions agree on every pair except 2025–2026; the rebuilt less-Toronto average is
 within 2 days of the court's own less-Toronto sheets in all 24 months of 2022–2023). The
 deduplication in `parse()` itself has not been changed. **Open:** the
-published tables and the Criminal page still carry the step; the owner has not yet decided how to
-show it. The archive does hold extra
+published monthly table and the Criminal page's 18-month chart still carry the step. A note on the
+page (added 2026-12-21) says so and describes the corrected chart: follow the 2025 edition through
+December 2025 (4.3–5.3% over 18 months, against 11.3–14.3% in the 2026 edition), leave out or
+separate the 2026-only months, and mark 2023 as Ontario without Toronto. The owner has not yet
+decided how to show it. The archive does hold extra
 2015–2016 quarterly bail files not on the live page.
 
 **S8 identity check.** FC: of 90 quarter-to-quarter transitions, 76 reconcile within 1 % of the
