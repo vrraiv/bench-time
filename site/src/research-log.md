@@ -10,6 +10,10 @@ Held-back results (Tax Court, appeal chains, Supreme Court, pending-file counts,
 
 **Kinds of entry:** _Data_ (coverage and collection) · _Definitions_ (how a file, event or count is defined) · _Results_ · _Decision_ (by the project lead) · _Open_ (questions not yet settled).
 
+## 2026-12-21
+
+- _Data_: With the project lead's approval we tried the Federal Court's decision website once more, to see whether the refusal of 2 December was still in place. We asked for a single page of the same kind the site had served without trouble before 2 December, and it was refused again; as our rules require, we stopped after that one request. The site is therefore turning away our requests in general, not just its search page. The 34 files whose reasons we could not find, and the comparison of the years 2001 to 2013 with the site, stay unchecked until the court replies to a request for access.
+
 ## 2026-12-18
 
 - _Decision_: The project's data is now backed up to private cloud storage, locked with a key before it leaves the project lead's computer, within an hour of any change instead of once a week; the earlier weekly copy is kept as a second copy, and all past backups were carried over. This matters for the research because the court sites show only the current state of a file: earlier states of the files we re-check each week survive only in these backups. The project lead decided that the storage need not be in Canada, since the records come from open courts.
