@@ -19,11 +19,16 @@ import polars as pl
 
 from courtdelay.common import paths
 from courtdelay.estimate import (
+    appeal_benchmark,
     benchmark,
+    delay_attribution,
+    event_study,
+    judge_load,
     judges,
     linkage,
     panel,
     reserve_time,
+    resource_link,
     stock_flow,
     survival,
 )
@@ -261,6 +266,22 @@ def build_s9(derived: Path, site: Path) -> pl.DataFrame | None:
     return v
 
 
+def build_resource_link(
+    derived: Path, site: Path, vacancies: pl.DataFrame | None, fed: dict[str, pl.DataFrame]
+) -> None:
+    """Vacancies against delay measures by court and quarter, with a lag profile (methods E6).
+    Held back: a first pass for the owners' review."""
+    if vacancies is None:
+        return
+    p = paths.processed_dir() / "s3" / "decisions_meta.parquet"
+    meta = pl.read_parquet(p) if p.exists() else None
+    q = resource_link.quarterly_panel(vacancies, meta, fed)
+    _write(q, "link_vacancy_delay_panel_quarterly", derived, site, publish=False)
+    _write(
+        resource_link.lag_profile(q), "link_vacancy_delay_lag_profile", derived, site, publish=False
+    )
+
+
 def build_s3(derived: Path, site: Path) -> None:
     p = paths.processed_dir() / "s3" / "decisions_meta.parquet"
     if not p.exists():
@@ -411,6 +432,37 @@ S12_BIAS = (
     "judgment, discontinuance or a bare outcome entry; entry labels regex-classified; "
     "PROVISIONAL pending practitioner review of entry labels"
 )
+
+
+def build_event_study(derived: Path, site: Path) -> None:
+    """OCJ monthly series around Jordan, COVID and the bail reform, on a like-for-like series
+    (Ontario excluding Toronto; duration measures from editions before the 2026 definition
+    change). Held back: a first pass for the owners' review."""
+    s7 = paths.processed_dir() / "s7"
+    files = [s7 / f"{n}_rate_monthly_editions.parquet" for n in ("disposition", "clearance")]
+    if not all(f.exists() for f in files):
+        log.warning("build: S7 edition files missing; run `courtdelay fetch s7 --no-fetch`")
+        return
+    dr, cr = (pl.read_parquet(f) for f in files)
+    monthly = event_study.consistent_monthly(dr, cr)
+    _write(
+        monthly.with_columns(pl.lit(event_study.BIAS).alias("bias_statement")),
+        "link_ocj_ex_toronto_monthly",
+        derived,
+        site,
+        publish=False,
+    )
+    _write(event_study.event_table(monthly), "link_ocj_event_study", derived, site, publish=False)
+    _write(
+        event_study.courthouse_spread(dr, cr),
+        "link_ocj_event_study_courthouses",
+        derived,
+        site,
+        publish=False,
+    )
+    _write(
+        event_study.edition_break(dr, cr), "link_ocj_edition_break", derived, site, publish=False
+    )
 
 
 def build_s12(derived: Path, site: Path) -> None:
@@ -636,6 +688,51 @@ def build_judges(derived: Path, site: Path, complement: pl.DataFrame | None) -> 
         ).alias("bias_statement")
     )
     _write(t, "link_judges_vs_complement_by_court_year", derived, site, publish=False)
+
+
+def build_appeal_benchmark(derived: Path, site: Path) -> None:
+    """Reserve time at the BC, NS, NL and Yukon courts of appeal beside Ontario's. Needs the
+    file written by `courtdelay pilot-appeal-benchmark`. Held back: a first pass."""
+    s3 = paths.processed_dir() / "s3"
+    other, meta = s3 / "appeal_courts_meta.parquet", s3 / "decisions_meta.parquet"
+    if not (other.exists() and meta.exists()):
+        return
+    t = appeal_benchmark.by_court_year(
+        pl.read_parquet(other), appeal_benchmark.onca_rows(pl.read_parquet(meta))
+    )
+    _write(t, "link_appeal_courts_reserve_by_year", derived, site, publish=False)
+
+
+def build_delay_attribution(derived: Path, site: Path) -> None:
+    """s. 11(b) pilot (methods E7): counts by period and, where the AI readings exist, the
+    distribution of delay and its shares. Needs `courtdelay pilot-s11b`. Held back, and the
+    readings are not yet checked against a hand-coded set."""
+    cand = paths.processed_dir() / "s3" / "s11b_candidates.parquet"
+    if not cand.exists():
+        return
+    t = delay_attribution.summary(pl.read_parquet(cand), delay_attribution.load_readings())
+    _write(t, "link_s11b_delay_attribution_pilot", derived, site, publish=False)
+
+
+def build_judge_load(derived: Path, site: Path) -> None:
+    """Reserve time against the deciding judge's caseload (FC, TCC). Held back: a first pass
+    for the owners' review. Judge keys are used in memory only; both tables are anonymous."""
+    p = paths.processed_dir() / "s3" / "decisions_meta.parquet"
+    if not p.exists():
+        return
+    dec = judge_load.decisions_with_load(pl.read_parquet(p))
+    if dec.is_empty():
+        return
+    _write(
+        judge_load.bins_table(dec), "link_reserve_vs_caseload_bins", derived, site, publish=False
+    )
+    _write(
+        judge_load.within_judge_table(dec),
+        "link_reserve_vs_caseload_within_judge",
+        derived,
+        site,
+        publish=False,
+    )
 
 
 def build_appeal_chains(derived: Path, site: Path) -> None:
@@ -1693,6 +1790,7 @@ def _build_all(derived: Path, site: Path) -> None:
     build_s3(derived, site)
     build_s4(derived, site)
     build_s7(derived, site)
+    build_event_study(derived, site)
     build_s12(derived, site)
     build_s10(derived, site)
     build_s8_benchmark(derived, site)
@@ -1700,5 +1798,9 @@ def _build_all(derived: Path, site: Path) -> None:
     build_file_procedure()
     build_appeal_chains(derived, site)
     build_judges(derived, site, v)
+    build_resource_link(derived, site, v, fed)
+    build_judge_load(derived, site)
+    build_appeal_benchmark(derived, site)
+    build_delay_attribution(derived, site)
     build_scc_leg(derived, site)
     build_scc_cases(derived, site)

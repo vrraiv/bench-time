@@ -87,6 +87,86 @@ From ONCA s. 11(b) decisions in S3: each delay period and its attribution (defen
 institutional, exceptional), LLM-assisted with a ≥50-decision hand-coded validation set and
 reported agreement. Selected sample (delay litigated on appeal); labelled as such.
 
+### First passes of 21 December 2026 (held back; not reviewed by a person)
+
+Five analyses built from data already held, for the owners' discussion. Every table is written
+with `publish=False` and shown only on the preview's "Research passes" page. Each was read once
+by a second AI model (notes in `REVIEW_NOTES.md`, not committed).
+
+**E6 first pass: vacancies and delay** (`estimate/resource_link.py`). Court × quarter panel
+(`link_vacancy_delay_panel_quarterly`): vacancy rate $v = \text{vacancies}/(\text{in office} +
+\text{vacancies})$ averaged over the quarter (S9); reserve time by quarter of decision (S3, quarters
+with at least 20 decisions; the Federal Court also split into immigration and other files by first
+file number); filings, dispositions, pending and Little's-law $W$ (S8; $W$ kept only where the
+quarter is near steady state, the stock-flow identity holds and no gap is spanned). Lag profile
+(`link_vacancy_delay_lag_profile`): for lag $k = 0,\dots,8$ quarters,
+
+$$r_k = \operatorname{corr}(x_{t-k},\, y_t),$$
+
+with $x$ the vacancy rate (or log judges in office) and $y$ a delay measure, in levels and in
+four-quarter differences $\Delta_4 z_t = z_t - z_{t-4}$. The difference removes a common trend and
+the seasonal pattern; two trending series correlate in levels whether or not they are related, so
+the differenced profile is the one to read. A vacancy value carried forward more than three months
+is treated as missing. Interval: moving-block bootstrap of the $(x_{t-k}, y_t)$ pairs, block length
+4 quarters, 500 draws; not reported under 16 pairs. The pooled row standardises each court's pairs
+to mean 0 and variance 1 before stacking, so only within-court movement counts. Limits: 30–45 usable
+quarters per court; the vacancy rate moves in steps of one judge (one vacancy is about 2.5 points
+at the Federal Court, about 8 at the Federal Court of Appeal); reverse causality; the
+Federal Court's filing surge from 2024 coincides with its vacancies being filled, which the
+filings "placebo" profile makes visible. $W$ is unusable here: after the steady-state, identity and
+freshness filters too few quarters remain for a differenced profile. Block length 4 is short for
+year-over-year differences of quarterly data (overlapping differences are correlated up to lag 3),
+so the intervals are likely somewhat narrow.
+
+**E3 workload part: reserve time against caseload** (`estimate/judge_load.py`). Federal Court and
+Tax Court decisions with a usable reserve time; judge keyed by surname in memory only. Two
+caseload measures fixed on the hearing day $h_i$: decisions the judge issued in $[h_i - 365, h_i)$,
+and the judge's other matters with $h_k \le h_i < d_k$ (heard, not yet decided). A judge's first 365
+days are dropped. Bins (`link_reserve_vs_caseload_bins`): median reserve time by caseload bin, 95%
+interval from 200 resamples of judges; bins under 5 judges or 30 decisions withheld. Within judge
+(`link_reserve_vs_caseload_within_judge`):
+
+$$\log(1 + R_{ij}) = \alpha_j + \gamma_{\text{year}} + \beta L_{ij} + \varepsilon_{ij},$$
+
+estimated by demeaning within judge; reported as $100\,(e^{\beta u} - 1)$ per $u$ units
+($u = 10$ decisions, $u = 5$ matters), judges resampled for the interval, judges with at least 30
+decisions. The judge effect $\alpha_j$ absorbs the fact that some judges are both busier and
+quicker, which is why the bins and the within-judge estimate can disagree. The matters-awaiting
+measure is partly an outcome of the judge's own recent pace (queue length = arrivals × time per
+matter), so its coefficient mixes persistence of slow spells with any effect of load; the
+prior-year count is the cleaner measure of volume. Sensitivity: surname keys active 20 years or
+more dropped.
+
+**E5 event study** (`estimate/event_study.py`). Ontario Court of Justice monthly series around
+*Jordan* (2016-07), the COVID-19 emergency (2020-03) and Bill C-48 (Royal Assent 2023-12; the
+in-force date, believed to be 4 January 2024, was not confirmed from a source). For offset
+$k \in [-24, 24]$: $\text{diff}_k = y_{e+k} - y_{e+j}$, with $j \in [-12,-1]$ the same calendar
+month in the year before the event. Series: Ontario excluding Toronto, rebuilt from the six other
+regions (counts summed; averages and shares weighted by each region's dispositions in the month),
+because Toronto is absent from the 2023 files; durations from editions up to 2025, because the 2026
+edition changed the definition (docs/sources.md, S7). Courthouse spread: change in each
+courthouse's 12-month mean, courthouses outside Toronto with at least 30 dispositions a month.
+Census counts: no sampling interval. Descriptive; no control group.
+
+**Appeal-court benchmark** (`estimate/appeal_benchmark.py`; run `courtdelay
+pilot-appeal-benchmark` first). Hearing dates of the British Columbia, Nova Scotia, Newfoundland
+and Labrador and Yukon courts of appeal read from A2AJ decision headers (derived fields only are
+kept). Compared among reserved decisions (released at least one day after the hearing) because
+courts differ in what they publish; court-years with under 80% of hearing dates read are flagged
+unusable (British Columbia before 2009). Upstream terms: BC courts privacy statement, Nova Scotia
+courts copyright policy, Newfoundland and Labrador court disclaimer (as recorded in A2AJ's
+`upstream_license`); aggregates only.
+
+**E7 pilot: s. 11(b)** (`estimate/delay_attribution.py`; run `courtdelay pilot-s11b` first).
+Population: Court of Appeal for Ontario decisions with at least three references to s. 11(b) and a
+delay phrase; decisions with a publication-ban or sealing notice in the header dropped before
+reading and counted. Under *Morin* institutional delay is itemised and the share is institutional
+÷ total months; under *Jordan* it is not, and net delay (total − defence) is an upper bound on it.
+Figures are read by an AI assistant from the paragraphs carrying the delay arithmetic and kept in
+`data/review/s11b_ai_readings.json`. **Not validated:** the hand-coded set the handoff requires
+(`data/review/s11b_reading_sheet.csv`, 60 decisions, blank) has not been filled in, so no agreement
+rate exists. Selected sample: delay litigated and appealed.
+
 ## Uncertainty conventions
 
 - Sample statistics: bootstrap percentile intervals, 95 %, seed recorded.

@@ -11,6 +11,7 @@ export default {
     {name: "Appellate: SCC and ONCA", path: "/appellate"},
     {name: "Resources", path: "/resources"},
     {name: "Results under review", path: "/review"},
+    {name: "Research passes", path: "/research"},
     {name: "Questions for review", path: "/questions"},
     {name: "Open issues", path: "/open-issues"},
     {name: "Research log", path: "/research-log"},
