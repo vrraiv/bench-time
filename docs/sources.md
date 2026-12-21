@@ -562,7 +562,14 @@ to these same hosts, i.e. A2AJ is a copy of them.
   further requests to `decisions.fct-cf.gc.ca`, none to `decisions.fca-caf.gc.ca`'s search, no
   retry, User-Agent unchanged. Earlier the same day that host served 13 year-listing pages and
   2 item pages without trouble, so the search path or the day's request count may be what is
-  refused; not tested. The 34 remain unchecked. Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
+  refused; not tested. The 34 remain unchecked. **Retried 2026-12-21 (owner go-ahead):** one
+  request, through the project client with the same User-Agent, for a page of the kind served on
+  2026-12-02 (the 2013 year listing, `/fc-cf/decisions/en/2013/nav_date.do?iframe=true`) as a
+  control: **HTTP 403.** Stopped; the search form was not requested. So the refusal is not tied to
+  the search path: the host refuses this client (by User-Agent or this machine's address,
+  probably its DataDome bot protection) and has done so for almost three weeks. Item #10 (the
+  2001–2013 comparison, about 39 listing requests) cannot be done by request; both wait on a
+  reply from the court (owner to-do: contacts). Registry field `CAN_PUBLISH_DOCUMENT` (meaning inferred from its name) is "Y"
   on 4,769 of about 1.04 M S10 entries, all in FC general (T) files: mostly notices of
   appearance, applications, statements of claim and other pleadings, some interlocutory orders;
   judgment entries almost never. Whether and how those documents can be downloaded has not
