@@ -159,8 +159,10 @@ regions (counts summed; averages and shares weighted by each region's dispositio
 because Toronto is absent from the 2023 files; durations from editions up to 2025, because the 2026
 edition of the disposition-rate file reports far higher figures for the same months (cause unknown;
 docs/sources.md, S7); the 2021 edition's region and courthouse month labels moved three months
-later and the 2023 edition's region and courthouse rows left out, because both disagree with the
-neighbouring editions (same note). The court's averages leave out cases with a bench warrant while
+later; and regional rows used only from edition-years whose regions, weighted by dispositions, land
+within two days of the same edition's province sheet in at least 80% of months (three blocks fail:
+2022 in the 2022 edition, 2023 in the 2023 edition, 2025 in the 2025 edition; same note). Regional
+durations therefore end in December 2024, twelve months after the bail-reform date. The court's averages leave out cases with a bench warrant while
 its disposition counts include them, so the disposition weights are approximate: the rebuilt
 average is within about two days of the court's own province and less-Toronto rows. Courthouse spread: change in each
 courthouse's 12-month mean, courthouses outside Toronto with at least 30 dispositions a month.

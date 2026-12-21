@@ -463,7 +463,15 @@ def build_event_study(derived: Path, site: Path) -> None:
     _write(
         event_study.edition_break(dr, cr), "link_ocj_edition_break", derived, site, publish=False
     )
-    agree = event_study.edition_agreement(event_study.clean_editions(dr))
+    cleaned = event_study._shift_2021(dr)
+    _write(
+        event_study.block_validity(cleaned, cr),
+        "link_ocj_block_validity",
+        derived,
+        site,
+        publish=False,
+    )
+    agree = event_study.edition_agreement(event_study.clean_editions(dr, cr))
     off = agree.filter((pl.col("share_identical") < 0.9) & (pl.col("next_edition") != 2026))
     if off.height:
         log.warning(

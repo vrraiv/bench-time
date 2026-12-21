@@ -22,15 +22,21 @@ docs/sources.md, S7):
    December 2025), with case counts that agree to within two. The cause is not known. It is
    specific to that file: the court's annual offence-based file for October 2025 to September
    2026 is in line with earlier years. Duration measures therefore come from editions up to
-   ``MAX_DURATION_EDITION`` and stop in December 2025; ``edition_break`` tabulates the overlap.
+   ``MAX_DURATION_EDITION``; ``edition_break`` tabulates the overlap.
 3. In the 2021 edition of the disposition-rate file the region and courthouse sheets are
    labelled three months early (October 2019 to September 2021, while the province sheet and
    the clearance file run January 2020 to December 2021). Every value they share with the 2020
    and 2022 editions matches after adding three months and none matches before.
    ``clean_editions`` adds the three months.
-4. In the 2023 edition most region and courthouse sheets are off by one month against the 2022
-   and 2024 editions, in opposite directions for the two years. Its region and courthouse rows
-   are not used; the 2022 and 2024 editions cover the same months.
+4. In some editions the newest year of the regional sheets does not add up to the edition's
+   own province sheet: weighting the regions' average days by their dispositions lands within
+   two days of the province figure in at most five months of that year, where every other
+   block does so in every month but at most one (``block_validity``). The blocks that fail are
+   the 2022 months of the 2022 edition, the 2023 months of the 2023 edition and the 2025
+   months of the 2025 edition; against the next edition, most of their region sheets match
+   only after a one-month shift. A block that fails is not used for regions or courthouses.
+   The next edition supplies 2022 and 2023. For 2025 the next edition is the 2026 one (fault
+   2), so regional durations stop in December 2024.
 
 ``edition_agreement`` re-checks all of this on every build: the share of unit-months on which
 consecutive editions report the same average days.
@@ -84,25 +90,23 @@ BIAS = (
     "with the mix of cases disposed; regional averages weighted by dispositions (approximate, "
     "within about two days of the court's own totals); duration measures from the 2025 and "
     "earlier editions only (the 2026 edition's figures for the same months are far higher, "
-    "cause unknown); month labels of the 2021 edition corrected by three months and the 2023 "
-    "edition's regional sheets not used; descriptive, no causal claim"
+    "cause unknown), so regional durations stop in December 2024; month labels of the 2021 "
+    "edition corrected by three months; regional sheets used only where they add up to the "
+    "same edition's province sheet; descriptive, no causal claim"
 )
 
 
 LOCAL = pl.col("unit_type").is_in(["region", "courthouse"])
 SHIFTED_EDITION, SHIFT_MONTHS = 2021, 3
-UNUSED_LOCAL_EDITION = 2023
 BANDS = ["pct_under_10m", "pct_10_15m", "pct_15_18m", "pct_over_18m"]
+VALID_WITHIN_DAYS = 2.0
+VALID_SHARE = 0.8
+PROVINCE_SHEETS = ["province", "province_ex_toronto"]
 
 
-def clean_editions(dr_editions: pl.DataFrame) -> pl.DataFrame:
-    """The disposition-rate editions with the three repairs the module docstring describes:
-    the 2021 edition's region and courthouse months moved three months later, the 2023
-    edition's region and courthouse rows dropped, and a blank over-18-month share read as zero
-    where the other three bands already sum to one (the 2024 edition leaves zeros blank)."""
+def _shift_2021(dr_editions: pl.DataFrame) -> pl.DataFrame:
     shifted = (pl.col("source_year") == SHIFTED_EDITION) & LOCAL
-    out = dr_editions.filter(~((pl.col("source_year") == UNUSED_LOCAL_EDITION) & LOCAL))
-    out = out.with_columns(
+    return dr_editions.with_columns(
         pl.when(shifted)
         .then(
             pl.col("month")
@@ -112,6 +116,65 @@ def clean_editions(dr_editions: pl.DataFrame) -> pl.DataFrame:
         )
         .otherwise(pl.col("month"))
         .alias("month")
+    )
+
+
+def block_validity(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> pl.DataFrame:
+    """Do an edition's regional sheets add up to its own province sheet? Per edition and
+    calendar year: the months in which the regions' average days, weighted by dispositions,
+    fall within ``VALID_WITHIN_DAYS`` of the province-level figure in the same edition (its
+    less-Toronto sheet where that is what the edition has, against the regions it lists). A
+    block is valid when at least ``VALID_SHARE`` of its months do. Call after the 2021 shift."""
+    all_ = pl.col("case_type") == "all"
+    w = _latest(cr_editions.filter(all_ & (pl.col("unit_type") == "region"))).select(
+        "unit_key", "month", "disposed"
+    )
+    reg = (
+        dr_editions.filter(all_ & (pl.col("unit_type") == "region"))
+        .join(w, on=["unit_key", "month"])
+        .filter(pl.col("avg_days_all").is_not_null())
+        .group_by("source_year", "month")
+        .agg(
+            ((pl.col("avg_days_all") * pl.col("disposed")).sum() / pl.col("disposed").sum()).alias(
+                "regions"
+            )
+        )
+    )
+    prov = dr_editions.filter(all_ & pl.col("unit_type").is_in(PROVINCE_SHEETS)).select(
+        "source_year", "month", pl.col("avg_days_all").alias("province")
+    )
+    return (
+        reg.join(prov, on=["source_year", "month"])
+        .with_columns(
+            ((pl.col("regions") - pl.col("province")).abs() <= VALID_WITHIN_DAYS).alias("ok"),
+            pl.col("month").str.slice(0, 4).cast(pl.Int64).alias("year"),
+        )
+        .group_by(pl.col("source_year").alias("edition"), "year")
+        .agg(pl.len().alias("months"), pl.col("ok").sum().alias("months_within_2_days"))
+        .with_columns(
+            (pl.col("months_within_2_days") >= VALID_SHARE * pl.col("months")).alias("valid")
+        )
+        .sort("edition", "year")
+    )
+
+
+def clean_editions(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> pl.DataFrame:
+    """The disposition-rate editions with the repairs the module docstring describes: the 2021
+    edition's region and courthouse months moved three months later; region and courthouse
+    rows dropped for every edition-year block whose regions do not add up to the edition's own
+    province sheet; and a blank over-18-month share read as zero where the other three bands
+    already sum to one (the 2024 edition leaves zeros blank)."""
+    out = _shift_2021(dr_editions)
+    bad = (
+        block_validity(out, cr_editions)
+        .filter(~pl.col("valid"))
+        .select(pl.col("edition").alias("source_year"), pl.col("year").alias("_year"))
+    )
+    out = (
+        out.with_columns(pl.col("month").str.slice(0, 4).cast(pl.Int64).alias("_year"))
+        .join(bad.with_columns(pl.lit(True).alias("_bad")), on=["source_year", "_year"], how="left")
+        .filter(~(LOCAL & pl.col("_bad").fill_null(False)))
+        .drop("_year", "_bad")
     )
     if all(c in out.columns for c in BANDS):
         others = pl.sum_horizontal([pl.col(c).fill_null(0) for c in BANDS[:3]])
@@ -173,7 +236,7 @@ def consistent_monthly(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> 
     reg = (pl.col("unit_type") == "region") & (pl.col("unit_key") != TORONTO_REGION)
     cr = _latest(cr_editions.filter((pl.col("case_type") == "all") & reg))
     dr = _latest(
-        clean_editions(dr_editions).filter((pl.col("case_type") == "all") & reg),
+        clean_editions(dr_editions, cr_editions).filter((pl.col("case_type") == "all") & reg),
         MAX_DURATION_EDITION,
     )
     counts = cr.group_by("month").agg(
@@ -265,9 +328,9 @@ def courthouse_spread(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> p
         & ~pl.col("unit_key").is_in(list(TORONTO_COURTHOUSES))
     )
     cr = _latest(cr_editions.filter(keep)).select("unit_key", "month", "disposed")
-    dr = _latest(clean_editions(dr_editions).filter(keep), MAX_DURATION_EDITION).select(
-        "unit_key", "month", "avg_days_all", "pct_over_18m"
-    )
+    dr = _latest(
+        clean_editions(dr_editions, cr_editions).filter(keep), MAX_DURATION_EDITION
+    ).select("unit_key", "month", "avg_days_all", "pct_over_18m")
     d = cr.join(dr, on=["unit_key", "month"], how="left")
     rows = []
     for event, (m0, _label) in EVENTS.items():
@@ -344,37 +407,22 @@ def courthouse_spread(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> p
     )
 
 
-def edition_break(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> pl.DataFrame:
-    """The same months in the 2025 and 2026 editions of the disposition-rate file, Ontario
-    excluding Toronto: the evidence that the 2026 edition is not comparable."""
-    reg = (
-        (pl.col("case_type") == "all")
-        & (pl.col("unit_type") == "region")
-        & (pl.col("unit_key") != TORONTO_REGION)
-    )
-    cr = _latest(cr_editions.filter(reg)).select("unit_key", "month", "disposed")
-    frames = []
-    for ed in (2025, 2026):
-        w = (
-            dr_editions.filter(reg & (pl.col("source_year") == ed))
-            .join(cr, on=["unit_key", "month"])
-            .group_by("month")
-            .agg(
-                *[
-                    (
-                        (pl.col(c) * pl.col("disposed")).filter(pl.col(c).is_not_null()).sum()
-                        / pl.col("disposed").filter(pl.col(c).is_not_null()).sum()
-                    ).alias(c)
-                    for c in DURATION
-                ]
-            )
-            .unpivot(index="month", variable_name="measure", value_name=f"edition_{ed}")
-        )
-        frames.append(w)
+def edition_break(
+    dr_editions: pl.DataFrame, cr_editions: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """The same months in the 2025 and 2026 editions of the disposition-rate file, from each
+    edition's province sheet: the evidence that the 2026 edition is not comparable."""
+    prov = dr_editions.filter((pl.col("case_type") == "all") & (pl.col("unit_type") == "province"))
+    frames = [
+        prov.filter(pl.col("source_year") == ed)
+        .select("month", *DURATION)
+        .unpivot(index="month", variable_name="measure", value_name=f"edition_{ed}")
+        for ed in (2025, 2026)
+    ]
     out = frames[0].join(frames[1], on=["month", "measure"], how="inner").sort("measure", "month")
     return out.with_columns(
         pl.col("measure").replace_strict(LABELS).alias("measure_label"),
-        pl.lit(SCOPE).alias("scope"),
+        pl.lit("Ontario (the province sheet of each edition)").alias("scope"),
         (pl.col("edition_2026") / pl.col("edition_2025")).alias("ratio_2026_to_2025"),
         pl.lit(BIAS).alias("bias_statement"),
     )

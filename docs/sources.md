@@ -750,20 +750,30 @@ sheets are labelled October 2019–September 2021, while its province sheet and 
 clearance-rate file run January 2020–December 2021. All 63 region and 527 courthouse unit-months
 shared with the 2020 edition, and all 84 and 708 shared with the 2022 edition, have identical
 average days and appearances after adding three months to the 2021 labels; none matches as
-labelled. The labels are the court's (the parser takes each row's own month label). (4) *The 2023
-edition's regional sheets.* Against the 2022 and 2024 editions, 44 of 66 shared region unit-months
-match after a one-month shift (in opposite directions for 2022 and 2023 months) and about a third
-match as labelled; courthouses likewise. Not explained. Consequences: `parse()` keeps the later
-edition, so the processed monthly table's region and courthouse rows are wrong for October
-2019–September 2020 (2021 labels) and partly for 2022 (2023 edition); province rows are not
-affected, and no published table uses the monthly region or courthouse rows. `parse()` now also
-writes every edition's rows (`*_editions.parquet`); `event_study.clean_editions` adds the three
-months to the 2021 edition, leaves out the 2023 edition's region and courthouse rows (the 2022 and
-2024 editions cover the same months) and reads a blank over-18-month share as zero where the other
-bands sum to one (the 2024 edition leaves zeros blank); `event_study.edition_agreement` re-checks
-agreement between consecutive editions on every build (after cleaning: identical for every pair
-except 2025–2026, and 96% for 2024–2025 courthouses). The deduplication in `parse()` itself has not
-been changed. **Open:** the
+labelled. The labels are the court's (the parser takes each row's own month label). (4) *Regional sheets that do not add up to their own province sheet.* For each edition and
+calendar year, `event_study.block_validity` weights the regions' average days by their dispositions
+and compares the result with the province-level sheet of the same edition (after the 2021 shift).
+In 29 of 32 edition-years the two agree within 2 days in every month but at most one. Three blocks fail: the 2022 months of the 2022 edition (3 of 12
+months), the 2023 months of the 2023 edition (2 of 12) and the 2025 months of the 2025 edition (5
+of 12). In each case it is the newest year of the edition; the same months in the next edition
+pass (12 of 12), and most of the failing region sheets match the next edition only after a
+one-month shift. Not explained. (A first reading of this fault blamed the whole 2023 edition; the
+province-sheet check showed that its 2022 months are right and the 2022 edition's are wrong.)
+Consequences: `parse()` keeps the later edition, so the processed monthly table's region and
+courthouse rows are wrong for October 2019–September 2020 (2021 labels), for 2023 months that come
+from the 2023 edition where a 2024-edition row is missing, and for 2025 months once the 2026
+edition supersedes them at a different level; province rows are not affected by the label faults,
+and no published table uses the monthly region or courthouse rows (`build_s7` reads the
+offence-based file for the courthouse panel and province rows only from the monthly file).
+`parse()` now also writes every edition's rows (`*_editions.parquet`);
+`event_study.clean_editions` adds the three months to the 2021 edition, drops region and
+courthouse rows of the three failing blocks, and reads a blank over-18-month share as zero where
+the other bands sum to one (the 2024 edition leaves zeros blank). Regional durations therefore end
+in December 2024: 2025 exists only in the failing 2025 block and in the 2026 edition.
+`event_study.edition_agreement` and `block_validity` are re-run on every build (after cleaning,
+consecutive editions agree on every pair except 2025–2026; the rebuilt less-Toronto average is
+within 2 days of the court's own less-Toronto sheets in all 24 months of 2022–2023). The
+deduplication in `parse()` itself has not been changed. **Open:** the
 published tables and the Criminal page still carry the step; the owner has not yet decided how to
 show it. The archive does hold extra
 2015–2016 quarterly bail files not on the live page.

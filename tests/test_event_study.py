@@ -11,10 +11,14 @@ def _months(start: str, n: int) -> list[str]:
     return [es._add_months(start, k) for k in range(n)]
 
 
-def _editions():
+def _editions(bad_block: tuple[int, int] | None = None):
+    """Yearly editions, each holding its own year, with a province sheet that is the
+    disposal-weighted average of the regions. ``bad_block`` = (edition, year) whose region
+    sheets are off by 30 days, as a mislabelled block would be."""
     dr, cr = [], []
     for month in _months("2013-01", 13 * 12):
         year = int(month[:4])
+        days_by_region = {}
         for i, reg in enumerate(REGIONS):
             if reg == es.TORONTO_REGION and year == 2023:
                 continue  # Toronto missing in 2023, as in the court's files
@@ -23,6 +27,7 @@ def _editions():
             days = (
                 100.0 + 20 * i + (10 if month >= "2016-07" else 0) + (5 if month[5:] == "07" else 0)
             )
+            days_by_region[reg] = (days, disposed)
             base = {"unit_type": "region", "unit_key": reg, "month": month, "case_type": "all"}
             cr.append(
                 {
@@ -33,11 +38,15 @@ def _editions():
                     "pending_net_bench_warrants": 5 * disposed,
                 }
             )
+            shown = days + (30 if bad_block == (year, year) and i == 0 else 0)
+            # like the court's, the 2021 edition labels its region sheets three months early
+            label = es._add_months(month, -3) if year == 2021 else month
             dr.append(
                 {
                     **base,
+                    "month": label,
                     "source_year": year,
-                    "avg_days_all": days,
+                    "avg_days_all": shown,
                     "avg_appearances": 6.0,
                     "pct_over_18m": 0.03,
                 }
@@ -52,6 +61,19 @@ def _editions():
                         "pct_over_18m": 0.1,
                     }
                 )
+        tot = sum(d for _, d in days_by_region.values())
+        prov = sum(v * d for v, d in days_by_region.values()) / tot
+        pbase = {
+            "unit_type": "province",
+            "unit_key": "provincial overview",
+            "month": month,
+            "case_type": "all",
+            "avg_appearances": 6.0,
+            "pct_over_18m": 0.03,
+        }
+        dr.append({**pbase, "source_year": year, "avg_days_all": prov})
+        if "2024-10" <= month < "2026-01":
+            dr.append({**pbase, "source_year": 2026, "avg_days_all": prov + 100})
     return pl.DataFrame(dr), pl.DataFrame(cr)
 
 
@@ -64,8 +86,19 @@ def test_series_excludes_toronto_and_the_2026_edition():
     # disposal-weighted: (100 * 1000 + 120 * 2000) / 3000, plus 10 after July 2016
     assert abs(jun["2015-06"] - 113.3333) < 1e-3
     assert abs(jun["2025-06"] - 123.3333) < 1e-3  # the 2026 edition's +100 is not used
-    late = m.filter(pl.col("month") >= "2026-01")
-    assert late.height == 0 or late["avg_days_all"].null_count() == late.height
+    # the 2021 edition's region sheets are labelled three months early and are moved back
+    assert abs(jun["2021-06"] - 123.3333) < 1e-3 and abs(jun["2021-07"] - 128.3333) < 1e-3
+
+
+def test_a_block_that_does_not_add_up_to_its_province_sheet_is_not_used():
+    dr, cr = _editions(bad_block=(2019, 2019))
+    v = es.block_validity(es._shift_2021(dr), cr)
+    bad = v.filter(~pl.col("valid"))
+    assert bad.select("edition", "year").rows() == [(2019, 2019)]
+    assert bad["months_within_2_days"][0] == 0
+    m = es.consistent_monthly(dr, cr)
+    vals = dict(zip(m["month"], m["avg_days_all"], strict=True))
+    assert vals["2019-06"] is None and vals["2018-06"] is not None
 
 
 def test_event_table_removes_the_seasonal_pattern():
@@ -84,7 +117,7 @@ def test_event_table_removes_the_seasonal_pattern():
 def test_edition_break_reports_the_overlap():
     dr, cr = _editions()
     # the synthetic 2025 edition holds the 2025 months; the 2026 edition starts 2024-10
-    brk = es.edition_break(dr, cr).filter(pl.col("measure") == "avg_days_all")
+    brk = es.edition_break(dr).filter(pl.col("measure") == "avg_days_all")
     assert brk["month"].to_list() == _months("2025-01", 12)
     assert (brk["edition_2026"] - brk["edition_2025"]).round(6).unique().to_list() == [100.0]
 
@@ -124,15 +157,6 @@ def test_clean_editions_repairs_labels_and_blank_zeros():
             "source_year": 2021,
             "pct_over_18m": 0.0,
         },
-        # 2023 edition: region and courthouse rows are not used
-        {
-            **base,
-            "unit_type": "courthouse",
-            "unit_key": "barrie",
-            "month": "2022-05",
-            "source_year": 2023,
-            "pct_over_18m": 0.0,
-        },
         # a blank over-18-month share where the other bands already sum to one is a zero
         {
             **base,
@@ -153,8 +177,17 @@ def test_clean_editions_repairs_labels_and_blank_zeros():
             "pct_under_10m": 0.5,
         },
     ]
-    out = es.clean_editions(pl.DataFrame(rows)).sort("source_year", "unit_key")
-    assert out.height == 4 and 2023 not in out["source_year"].to_list()
+    cr = pl.DataFrame(
+        {
+            "case_type": ["all"],
+            "unit_type": ["region"],
+            "unit_key": ["east overview"],
+            "month": ["2020-01"],
+            "source_year": [2021],
+            "disposed": [10.0],
+        }
+    )
+    out = es.clean_editions(pl.DataFrame(rows), cr)
     got = {
         (r["source_year"], r["unit_key"]): (r["month"], r["pct_over_18m"]) for r in out.to_dicts()
     }
@@ -186,5 +219,5 @@ def test_edition_agreement_flags_a_shifted_edition():
             )
     df = pl.DataFrame(rows)
     assert es.edition_agreement(df).height == 0  # as labelled, the editions share no month
-    fixed = es.edition_agreement(es.clean_editions(df))
+    fixed = es.edition_agreement(es._shift_2021(df))
     assert fixed["unit_months_shared"][0] == 3 and fixed["share_identical"][0] == 1.0
