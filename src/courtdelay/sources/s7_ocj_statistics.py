@@ -479,6 +479,10 @@ def parse(client: Client | None = None) -> dict[str, pl.DataFrame]:
             # each monthly file spans two years, so every month appears in two files; keep the
             # most recent file's row (later files carry revisions) and log how many differed
             key = ["unit_key", "month", "case_type"]
+            # every edition's rows, before the de-duplication below: needed where an edition
+            # changes a definition (the 2026 disposition-rate file reports average days about
+            # 100 higher than the 2025 file for the same months; see docs/sources.md)
+            df.write_parquet(out / f"{name}_editions.parquet")
             value_cols = [
                 c
                 for c in df.columns

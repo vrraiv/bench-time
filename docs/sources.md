@@ -722,7 +722,30 @@ between overlapping monthly editions (same measure, different non-null value): 2
 (disposition) and 1,597 (clearance); the later edition is kept. The PDF monthly parser drops data
 lines whose value count does not match the layout (blank cells in small courthouses) without counting
 them. Pre-2012: the Internet Archive has no captures of `/ocj/files/stats/` before 2012
-(prefix query, 2026-11-16), so the 2000–2011 panel remains **BLOCKED**. The archive does hold extra
+(prefix query, 2026-11-16), so the 2000–2011 panel remains **BLOCKED**. **Two breaks
+found 2026-12-21 (they affect the published monthly tables as well as the held-back event
+study).** (1) *Toronto in 2023.* The 2024 edition's rows for January–December 2023 are labelled
+"province" but equal the 2023 edition's "Ontario Overview, Less Toronto" rows month for month
+(cases disposed identical in all 12 months), and the Toronto region has no rows for 2023. So every
+2023 "province" month is Ontario less Toronto, and counts step up in January 2024 when Toronto
+returns (cases pending about 120,000 in December 2023, about 150,000 in January 2024).
+`estimate/event_study.py` builds Ontario excluding Toronto from the six other regions for every
+month; against the court's own less-Toronto rows for 2022–2023 the rebuilt average days differ by
+under 2 days in all 24 months. (2) *The 2026 edition of the disposition-rate file.* For the months
+both editions cover (October 2024–December 2025) the 2026 edition reports average days to
+disposition about 100 days above the 2025 edition (for example 298 against 177 for the province in
+October 2024), average appearances about 12 against 9, and the share over 18 months more than
+double, in every region, while the clearance-rate file's case counts agree to within one or two
+cases. Every other pair of consecutive editions that share months (11 pairs, 2012-13 to
+2024-25, province rows) reports identical average days for those months, so an edition revising
+the figures at all is new. The cause is not known: the court's page gives no note that we have read, and nothing has
+been asked of the court or the ministry. Because `parse()` keeps the later edition, the processed
+monthly table and the published `s7_ocj_provincial_disposition_monthly.csv` and courthouse panel
+switch to the 2026 edition at October 2024 and show a step that is a change of definition (or an
+error in that edition), not a change in the courts. `parse()` now also writes every edition's rows
+(`*_editions.parquet`); the event study uses editions up to 2025 for durations. **Open:** the
+published tables and the Criminal page still carry the step; the owner has not yet decided how to
+show it. The archive does hold extra
 2015–2016 quarterly bail files not on the live page.
 
 **S8 identity check.** FC: of 90 quarter-to-quarter transitions, 76 reconcile within 1 % of the
