@@ -722,28 +722,48 @@ between overlapping monthly editions (same measure, different non-null value): 2
 (disposition) and 1,597 (clearance); the later edition is kept. The PDF monthly parser drops data
 lines whose value count does not match the layout (blank cells in small courthouses) without counting
 them. Pre-2012: the Internet Archive has no captures of `/ocj/files/stats/` before 2012
-(prefix query, 2026-11-16), so the 2000–2011 panel remains **BLOCKED**. **Two breaks
-found 2026-12-21 (they affect the published monthly tables as well as the held-back event
-study).** (1) *Toronto in 2023.* The 2024 edition's rows for January–December 2023 are labelled
-"province" but equal the 2023 edition's "Ontario Overview, Less Toronto" rows month for month
-(cases disposed identical in all 12 months), and the Toronto region has no rows for 2023. So every
-2023 "province" month is Ontario less Toronto, and counts step up in January 2024 when Toronto
-returns (cases pending about 120,000 in December 2023, about 150,000 in January 2024).
-`estimate/event_study.py` builds Ontario excluding Toronto from the six other regions for every
-month; against the court's own less-Toronto rows for 2022–2023 the rebuilt average days differ by
-under 2 days in all 24 months. (2) *The 2026 edition of the disposition-rate file.* For the months
-both editions cover (October 2024–December 2025) the 2026 edition reports average days to
-disposition about 100 days above the 2025 edition (for example 298 against 177 for the province in
-October 2024), average appearances about 12 against 9, and the share over 18 months more than
-double, in every region, while the clearance-rate file's case counts agree to within one or two
-cases. Every other pair of consecutive editions that share months (11 pairs, 2012-13 to
-2024-25, province rows) reports identical average days for those months, so an edition revising
-the figures at all is new. The cause is not known: the court's page gives no note that we have read, and nothing has
-been asked of the court or the ministry. Because `parse()` keeps the later edition, the processed
-monthly table and the published `s7_ocj_provincial_disposition_monthly.csv` and courthouse panel
-switch to the 2026 edition at October 2024 and show a step that is a change of definition (or an
-error in that edition), not a change in the courts. `parse()` now also writes every edition's rows
-(`*_editions.parquet`); the event study uses editions up to 2025 for durations. **Open:** the
+(prefix query, 2026-11-16), so the 2000–2011 panel remains **BLOCKED**. **Four faults
+found 2026-12-21 (the first two affect the published monthly tables as well as the held-back event
+study; an Antigravity Neon review found the third and fourth).** (1) *Toronto in 2023.* The 2024
+edition's rows for January–December 2023 are labelled "province" but equal the 2023 edition's
+"Ontario Overview, Less Toronto" rows month for month (cases disposed identical in all 12 months),
+and the Toronto region has no rows for 2023. So every 2023 "province" month is Ontario less
+Toronto, and counts step up in January 2024 when Toronto returns (cases pending about 120,000 in
+December 2023, about 150,000 in January 2024). `estimate/event_study.py` builds Ontario excluding
+Toronto from the six other regions for every month; against the court's own less-Toronto rows for
+2022–2023 the rebuilt average days differ by under 2 days in all 24 months. (2) *The 2026 edition
+of the disposition-rate file.* For the months both editions cover (October 2024–December 2025) the
+2026 edition reports average days to disposition about 100 days above the 2025 edition (for example
+298 against 177 for the province in October 2024), average appearances about 12 against 9, and the
+share over 18 months more than double, in every region, while the clearance-rate file's case counts
+agree to within two cases. For the province rows, average days are identical in all 11 earlier
+pairs of consecutive editions (2012-13 to 2024-25). The cause is not known and the court has not
+been asked. It is not a parsing error (the four bands sum to one and the columns line up), and it
+is specific to the disposition-rate file: the court's offence-based file for October 2025–September
+2026 gives a disposal-weighted average of about 186 days, in line with about 183 for 2025. Whether
+the disposition-rate file now counts something the other does not (for example cases with bench
+warrants) or is in error cannot be told from the files. Because `parse()` keeps the later edition,
+the processed monthly table and the published `s7_ocj_provincial_disposition_monthly.csv` switch
+to the 2026 edition at October 2024 and show a step that is not a change in the courts. (3) *The
+2021 edition's regional month labels.* In the 2021 disposition-rate file the region and courthouse
+sheets are labelled October 2019–September 2021, while its province sheet and the 2021
+clearance-rate file run January 2020–December 2021. All 63 region and 527 courthouse unit-months
+shared with the 2020 edition, and all 84 and 708 shared with the 2022 edition, have identical
+average days and appearances after adding three months to the 2021 labels; none matches as
+labelled. The labels are the court's (the parser takes each row's own month label). (4) *The 2023
+edition's regional sheets.* Against the 2022 and 2024 editions, 44 of 66 shared region unit-months
+match after a one-month shift (in opposite directions for 2022 and 2023 months) and about a third
+match as labelled; courthouses likewise. Not explained. Consequences: `parse()` keeps the later
+edition, so the processed monthly table's region and courthouse rows are wrong for October
+2019–September 2020 (2021 labels) and partly for 2022 (2023 edition); province rows are not
+affected, and no published table uses the monthly region or courthouse rows. `parse()` now also
+writes every edition's rows (`*_editions.parquet`); `event_study.clean_editions` adds the three
+months to the 2021 edition, leaves out the 2023 edition's region and courthouse rows (the 2022 and
+2024 editions cover the same months) and reads a blank over-18-month share as zero where the other
+bands sum to one (the 2024 edition leaves zeros blank); `event_study.edition_agreement` re-checks
+agreement between consecutive editions on every build (after cleaning: identical for every pair
+except 2025–2026, and 96% for 2024–2025 courthouses). The deduplication in `parse()` itself has not
+been changed. **Open:** the
 published tables and the Criminal page still carry the step; the owner has not yet decided how to
 show it. The archive does hold extra
 2015–2016 quarterly bail files not on the live page.

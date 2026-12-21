@@ -13,8 +13,11 @@ Comparability. Courts differ in what they publish and how:
 
 - British Columbia publishes many oral reasons given from the bench; Ontario publishes many
   short endorsements. The share of decisions released the day of the hearing is reported, and
-  the headline comparison is among reserved decisions only (released at least one day after
-  the hearing), where publication practice matters less.
+  the comparison is among reserved decisions only (released at least one day after the
+  hearing). That cut does not make the courts alike: it removes a fifth or more of British
+  Columbia's decisions and about one in a hundred of Ontario's, so Ontario's endorsements
+  released within days stay in and pull its quantiles down. A fairer comparison would keep
+  full panel reasons only (by length, or by excluding endorsements and chambers decisions).
 - A decision with no hearing date in its header (motions in writing, oral reasons whose header
   gives one date) is counted in ``n_decisions`` and in the parse rate, not in the quantiles.
 - Published decisions only, and unofficial texts; hearing dates are read by rule.
@@ -47,8 +50,16 @@ HEAD = 5000
 # British Columbia and Yukon: the label, the place on the next line, then the date(s)
 BC_HEARING_RE = re.compile(
     r"place\s+and\s+dates?\s+of\s+hearing\s*:?(.{0,400}?)"
-    r"(?:place\s+and\s+dates?\s+of\s+judgment|written\s+reasons|reasons\s+for\s+judgment|$)",
+    # stop at the next header label: the judgment line, the reasons line, or any other short
+    # line that ends in a colon ("Written Submissions Received:", "Date of Judgment:")
+    r"(?:place\s+and\s+dates?\s+of\s+judgment|written\s+reasons|reasons\s+for\s+judgment|"
+    r"\n[^\n:]{2,60}:[ \t]*(?:\n|$)|$)",
     re.I | re.S,
+)
+# "27 January 2005", "3 and 4 March 2008": the day-first style of older British Columbia headers,
+# which the shared date pattern does not read
+DAY_FIRST_RE = re.compile(
+    r"\b\d{1,2}(?:\s*(?:,|and|&|-|to)\s*\d{1,2})*\s+(?:" + s3._MONTHS_EN + r")\s*,?\s+\d{4}\b", re.I
 )
 ORAL_REASONS_RE = re.compile(
     r"oral\s+reasons\s+for\s+judgment|judgment\s+rendered\s*\(orally\)|oral\s+judgment|"
@@ -62,11 +73,15 @@ WRITTEN_ONLY_RE = re.compile(
 )
 MIN_N = 20
 MIN_READ_SHARE = 0.8
+MAX_MISREAD_SHARE = 0.05
 BIAS = (
-    "published decisions only (A2AJ, unofficial texts); hearing date read from the header by "
-    "rule, last hearing day used; courts differ in which decisions they publish (oral reasons "
+    "published decisions only (A2AJ, unofficial texts); hearing date read by rule from the "
+    "opening of the decision, last hearing day used; matters decided in writing left out; "
+    "courts differ in which decisions they publish (oral reasons "
     "in British Columbia, endorsements in Ontario), so the comparison is among decisions "
-    "released at least one day after the hearing; no adjustment for the mix of appeals"
+    "released at least one day after the hearing, which removes far more of British Columbia's "
+    "decisions than Ontario's and leaves Ontario's short endorsements in; no adjustment for "
+    "the mix of appeals"
 )
 
 
@@ -79,10 +94,15 @@ def header_fields(text: str | None, court: str) -> dict:
     dates: list[date] = []
     m = BC_HEARING_RE.search(head)
     if m:
-        for d in s3.DATE_ANY_RE.findall(m.group(1)):
+        block = m.group(1)
+        for d in s3.DATE_ANY_RE.findall(block):
             dates.extend(s3._parse_date(d if isinstance(d, str) else d[0]))
+        for d in DAY_FIRST_RE.findall(block):
+            dates.extend(s3._parse_date(d))
     if not dates:
-        r = s3.parse_header(text, court)
+        # the shared rules, on the opening of the decision only: its end is not searched, since
+        # a "heard" there usually refers to some other proceeding
+        r = s3.parse_header(text, court, tail="")
         if r["hearing_last_date"] is not None:
             dates = [r["hearing_last_date"]]
             res["hearing_dates_n"] = r["hearing_dates_n"]
@@ -162,7 +182,11 @@ def onca_rows(meta: pl.DataFrame) -> pl.DataFrame:
         pl.col("decision_date"),
         pl.col("hearing_last_date"),
         (pl.col("hearing_mode").fill_null("") == "written").alias("written"),
-        pl.col("reserve_days").cast(pl.Int64),
+        # recomputed from the dates: the main table blanks a negative gap, which would hide
+        # Ontario's misread dates from the rejected-date count
+        (pl.col("decision_date") - pl.col("hearing_last_date"))
+        .dt.total_days()
+        .alias("reserve_days"),
     )
 
 
@@ -178,7 +202,8 @@ def by_court_year(other: pl.DataFrame, onca: pl.DataFrame, *, seed: int = 202612
     for (court, year), g in d.sort("court", "year").group_by(
         ["court", "year"], maintain_order=True
     ):
-        raw = g["reserve_days"].drop_nulls().to_numpy().astype(float)
+        # a matter decided on written material has no hearing-to-decision interval
+        raw = g.filter(~pl.col("written"))["reserve_days"].drop_nulls().to_numpy().astype(float)
         r = raw[(raw >= 0) & (raw <= 3650)]  # a negative or ten-year gap is a misread date
         reserved = r[r >= 1]
         row = {
@@ -207,6 +232,9 @@ def by_court_year(other: pl.DataFrame, onca: pl.DataFrame, *, seed: int = 202612
     return pl.DataFrame(rows, infer_schema_length=None).with_columns(
         # a court-year is shown only where most headers gave a hearing date (British Columbia
         # before 2009 used a layout the rules read in about a third of decisions)
-        (pl.col("hearing_date_read_share") >= MIN_READ_SHARE).alias("usable"),
+        (
+            (pl.col("hearing_date_read_share") >= MIN_READ_SHARE)
+            & (pl.col("misread_share").fill_null(0) <= MAX_MISREAD_SHARE)
+        ).alias("usable"),
         pl.lit(BIAS).alias("bias_statement"),
     )

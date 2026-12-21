@@ -76,7 +76,7 @@ def test_summary_counts_and_shares(tmp_path):
                 "net_delay_months": None if morin else 24.0,
                 "institutional_delay_months": 12.0 if morin else None,
                 "ceiling_months": None if morin else 18.0,
-                # two Morin records carry a figure the reader flagged as not a clean one
+                # one Morin record carries a figure the reader flagged as not a clean one
                 "notes": "combined Crown/institutional figure"
                 if r["citation"].endswith(" 3")
                 else "",
@@ -93,6 +93,7 @@ def test_summary_counts_and_shares(tmp_path):
     assert late["institutional_share_p50"] is None and late["net_p50"] == 24.0
     assert late["net_over_ceiling_share"] == 1.0 and late["defence_share_p50"] == 0.2
     assert abs(late["stay_share"] - 1 / 11) < 1e-9
+    assert late["n_outcome_known"] == 11 and late["n_net_and_ceiling_stated"] == 11
 
 
 def test_reading_sheet_is_blank_and_skips_restricted():

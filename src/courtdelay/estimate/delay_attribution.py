@@ -12,10 +12,13 @@ Two legal frameworks, and they do not record the same thing:
   the institutional share = institutional months / total months is read directly.
 - *Jordan* (from 8 July 2016) drops that sorting. A court computes total delay, subtracts
   defence delay (waived or caused) to get net delay, and compares net delay with a ceiling of
-  18 months (provincial court) or 30 months (superior court), allowing for exceptional
-  circumstances. Institutional delay is no longer separated from Crown delay: net delay is an
-  upper bound on it. Cases already in the system in July 2016 are "transitional" and often
-  report both.
+  18 months (provincial court) or 30 months (superior court). Net delay is everything the
+  defence did not cause: the time any case needs, Crown delay, institutional delay and
+  discrete exceptional events (an illness, the pandemic closures) together. Delay from
+  exceptional events is then deducted before the comparison with the ceiling, which is why net
+  delay can be over the ceiling without a stay. Institutional delay is not itemised, so net
+  delay is only a loose upper bound on it. Cases already in the system in July 2016 are
+  "transitional" and often report both.
 
 Reading. Rules pick the candidate decisions and cut out the paragraphs that carry the delay
 arithmetic (``passages``). The figures themselves are read by an AI assistant from those
@@ -86,7 +89,8 @@ BIAS = (
     "appealed, not ordinary cases; decisions under a publication ban or sealing notice are left "
     "out; figures read by an AI assistant from the paragraphs that state the delay, NOT yet "
     "checked against a hand-coded set; under Jordan (from July 2016) institutional delay is not "
-    "itemised, and net delay is an upper bound on it"
+    "itemised: net delay also holds inherent time, Crown delay and exceptional events, and is "
+    "only a loose upper bound on it"
 )
 
 
@@ -190,6 +194,8 @@ def summary(cand: pl.DataFrame, readings: pl.DataFrame | None) -> pl.DataFrame:
         .alias("period")
     )
     if readings is not None:
+        if readings["citation"].n_unique() != readings.height:
+            raise ValueError("s. 11(b) readings: a citation appears more than once")
         c = c.join(readings, on="citation", how="left")
     rows = []
     order = [
@@ -221,12 +227,14 @@ def summary(cand: pl.DataFrame, readings: pl.DataFrame | None) -> pl.DataFrame:
             "defence_share_p50",
             "n_net_stated",
             "net_p50",
+            "n_net_and_ceiling_stated",
             "net_over_ceiling_share",
             "n_institutional_stated",
             "n_institutional_combined_or_partial",
             "institutional_share_p25",
             "institutional_share_p50",
             "institutional_share_p75",
+            "n_outcome_known",
             "stay_share",
         )
         row.update(dict.fromkeys(stats))
@@ -251,6 +259,7 @@ def summary(cand: pl.DataFrame, readings: pl.DataFrame | None) -> pl.DataFrame:
             row["n_net_stated"] = n.height
             row["net_p50"] = _q(n["net_delay_months"].to_numpy(), 0.5)
             nc = n.filter(pl.col("ceiling_months").is_not_null())
+            row["n_net_and_ceiling_stated"] = nc.height
             if nc.height >= 10:
                 row["net_over_ceiling_share"] = float(
                     (nc["net_delay_months"] > nc["ceiling_months"]).mean()
@@ -266,6 +275,7 @@ def summary(cand: pl.DataFrame, readings: pl.DataFrame | None) -> pl.DataFrame:
                 row["institutional_share_p75"],
             ) = (_q(s, 0.25), _q(s, 0.5), _q(s, 0.75))
             known = rul.filter(pl.col("outcome").is_in(["stay", "no_stay"]))
+            row["n_outcome_known"] = known.height
             if known.height >= 10:
                 row["stay_share"] = float((known["outcome"] == "stay").mean())
         rows.append(row)

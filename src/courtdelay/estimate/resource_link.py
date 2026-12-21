@@ -17,8 +17,10 @@ Estimator. For a court, a resource series x and a delay series y on a quarterly 
 In the "change" transform x and y are first replaced by their four-quarter differences
 (x[t] - x[t-4]), which removes level trends and seasonality. The interval is a moving-block
 bootstrap of the (x[t-k], y[t]) pairs in time order (block length ``BLOCK``), because quarterly
-series are autocorrelated and a pairs bootstrap would be too narrow. With 30 to 45 usable
-quarters per court the intervals are wide; a profile is not reported below ``MIN_PAIRS`` pairs.
+series are autocorrelated and a pairs bootstrap would be too narrow. The blocks are cut from the
+list of usable pairs, so a block can bridge a stretch of quarters with no snapshot. With about
+25 to 40 usable pairs per court in changes the intervals are wide; a profile is not reported
+below ``MIN_PAIRS`` pairs. Filings and dispositions are in logs.
 """
 
 from __future__ import annotations
@@ -26,8 +28,6 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
-#: a vacancy value carried forward more than this many months is not used in the lag profile
-MAX_STALE_MONTHS = 3
 MIN_RESERVE_N = 20
 MIN_PAIRS = 16
 MAX_LAG = 8
@@ -70,8 +70,12 @@ def reserve_by_quarter(meta: pl.DataFrame) -> pl.DataFrame:
             pl.col("decision_date").dt.truncate("1q").alias("quarter"),
             pl.col("court").alias("court_series"),
         )
-        .select("court", "court_series", "quarter", "file_numbers", "reserve_days")
+        .select("court", "court_series", "quarter", "decision_date", "file_numbers", "reserve_days")
     )
+    # the quarter in progress when the decisions were fetched is incomplete: leave it out
+    last = d["decision_date"].max()
+    if last is not None:
+        d = d.filter(pl.col("quarter") < pl.lit(last).dt.truncate("1q"))
     fc = d.filter(pl.col("court") == "FC").with_columns(
         pl.when(pl.col("file_numbers").fill_null("").str.starts_with("IMM"))
         .then(pl.lit("FC: immigration"))
@@ -112,10 +116,16 @@ def vacancy_by_quarter(vacancy_panel: pl.DataFrame) -> pl.DataFrame:
             pl.col("vacancies").mean().alias("vacancies"),
             pl.col("vacancy_rate").mean().alias("vacancy_rate"),
             pl.col("months_since_snapshot").max().alias("max_months_since_snapshot"),
+            pl.col("months_since_snapshot").min().alias("min_months_since_snapshot"),
+            pl.len().alias("months_in_quarter"),
         )
         .with_columns(
-            (pl.col("max_months_since_snapshot") <= MAX_STALE_MONTHS).alias("vacancy_fresh")
+            # fresh = a snapshot taken in the quarter itself, in a quarter with all three months
+            ((pl.col("min_months_since_snapshot") == 0) & (pl.col("months_in_quarter") == 3)).alias(
+                "vacancy_fresh"
+            )
         )
+        .drop("min_months_since_snapshot", "months_in_quarter")
     )
 
 
@@ -137,8 +147,13 @@ def workload_by_quarter(littles: dict[str, pl.DataFrame]) -> pl.DataFrame:
                 .str.to_date()
                 .dt.truncate("1q")
                 .alias("quarter"),
-                pl.col("commenced_q").cast(pl.Float64).alias("commenced"),
-                pl.col("dispositions_q").cast(pl.Float64).alias("dispositions"),
+                # a row that spans a gap in the court's tables holds two quarters of filings
+                pl.when(~pl.col("spans_gap").fill_null(True))
+                .then(pl.col("commenced_q").cast(pl.Float64))
+                .alias("commenced"),
+                pl.when(~pl.col("spans_gap").fill_null(True))
+                .then(pl.col("dispositions_q").cast(pl.Float64))
+                .alias("dispositions"),
                 pl.col("pending").cast(pl.Float64),
                 pl.when(usable).then(pl.col("W_days_disposal_rate")).alias("w_days"),
                 usable.alias("w_usable"),
@@ -300,8 +315,10 @@ def pooled_lag_correlations(
 def lag_profile(panel: pl.DataFrame) -> pl.DataFrame:
     """Correlation of each resource measure k quarters earlier with each delay measure, per
     court series, in levels and in four-quarter changes, plus a within-court pooled row for the
-    reserve-time measures. Vacancy values carried forward more than ``MAX_STALE_MONTHS`` are
-    treated as unobserved."""
+    reserve-time measures. A quarter with no vacancy snapshot of its own is treated as
+    unobserved. Filings and dispositions enter in logs, as does the count of judges in office.
+    The pooled interval resamples each court's blocks separately, which treats the courts as
+    independent; they share appointment cycles, so it is likely too narrow."""
     rng = np.random.default_rng(SEED)
     rows = []
     pool: dict[tuple[str, str, str], list] = {}

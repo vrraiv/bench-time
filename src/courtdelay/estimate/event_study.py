@@ -9,7 +9,8 @@ the year before the event, so that the court's strong seasonal pattern drops out
 
 No causal claim: nothing here separates an event from whatever else changed in those months.
 
-Two breaks in the court's files shape what can be compared (found 2026-12-21, docs/sources.md):
+Four faults in the court's files shape what can be compared (found 2026-12-21; evidence in
+docs/sources.md, S7):
 
 1. Toronto is missing from every 2023 month (the province rows for 2023 are Ontario less
    Toronto, whatever their label) and returns in January 2024, one month after the bail-reform
@@ -18,13 +19,28 @@ Two breaks in the court's files shape what can be compared (found 2026-12-21, do
    dispositions in the month.
 2. The 2026 edition of the disposition-rate file reports average days, appearances and the
    over-18-month share far higher than the 2025 edition for the same months (October 2024 to
-   December 2025), with identical case counts. The definition evidently changed. Duration
-   measures therefore come from editions up to ``MAX_DURATION_EDITION`` and stop in December
-   2025; ``edition_break`` tabulates the overlap.
+   December 2025), with case counts that agree to within two. The cause is not known. It is
+   specific to that file: the court's annual offence-based file for October 2025 to September
+   2026 is in line with earlier years. Duration measures therefore come from editions up to
+   ``MAX_DURATION_EDITION`` and stop in December 2025; ``edition_break`` tabulates the overlap.
+3. In the 2021 edition of the disposition-rate file the region and courthouse sheets are
+   labelled three months early (October 2019 to September 2021, while the province sheet and
+   the clearance file run January 2020 to December 2021). Every value they share with the 2020
+   and 2022 editions matches after adding three months and none matches before.
+   ``clean_editions`` adds the three months.
+4. In the 2023 edition most region and courthouse sheets are off by one month against the 2022
+   and 2024 editions, in opposite directions for the two years. Its region and courthouse rows
+   are not used; the 2022 and 2024 editions cover the same months.
+
+``edition_agreement`` re-checks all of this on every build: the share of unit-months on which
+consecutive editions report the same average days.
 
 Durations are measured at disposition: when old cases are cleared the average rises, and when
 only quick matters are heard (spring 2020) it falls. They are shown beside dispositions,
-receipts and pending cases for that reason.
+receipts and pending cases for that reason. The court's averages leave out cases with a bench
+warrant while its disposition counts include them, so weighting regional averages by
+dispositions is approximate: against the court's own province and less-Toronto rows the rebuilt
+average is within about two days.
 """
 
 from __future__ import annotations
@@ -65,9 +81,82 @@ BIAS = (
     "court-published monthly figures (Ministry of the Attorney General data; the court "
     "disclaims accuracy); Ontario excluding Toronto, because Toronto is missing from the 2023 "
     "files; durations are averages over cases disposed in the month, not medians, and move "
-    "with the mix of cases disposed; duration measures from the 2025 and earlier editions "
-    "only (the 2026 edition changed the definition); descriptive, no causal claim"
+    "with the mix of cases disposed; regional averages weighted by dispositions (approximate, "
+    "within about two days of the court's own totals); duration measures from the 2025 and "
+    "earlier editions only (the 2026 edition's figures for the same months are far higher, "
+    "cause unknown); month labels of the 2021 edition corrected by three months and the 2023 "
+    "edition's regional sheets not used; descriptive, no causal claim"
 )
+
+
+LOCAL = pl.col("unit_type").is_in(["region", "courthouse"])
+SHIFTED_EDITION, SHIFT_MONTHS = 2021, 3
+UNUSED_LOCAL_EDITION = 2023
+BANDS = ["pct_under_10m", "pct_10_15m", "pct_15_18m", "pct_over_18m"]
+
+
+def clean_editions(dr_editions: pl.DataFrame) -> pl.DataFrame:
+    """The disposition-rate editions with the three repairs the module docstring describes:
+    the 2021 edition's region and courthouse months moved three months later, the 2023
+    edition's region and courthouse rows dropped, and a blank over-18-month share read as zero
+    where the other three bands already sum to one (the 2024 edition leaves zeros blank)."""
+    shifted = (pl.col("source_year") == SHIFTED_EDITION) & LOCAL
+    out = dr_editions.filter(~((pl.col("source_year") == UNUSED_LOCAL_EDITION) & LOCAL))
+    out = out.with_columns(
+        pl.when(shifted)
+        .then(
+            pl.col("month")
+            .str.to_date("%Y-%m")
+            .dt.offset_by(f"{SHIFT_MONTHS}mo")
+            .dt.strftime("%Y-%m")
+        )
+        .otherwise(pl.col("month"))
+        .alias("month")
+    )
+    if all(c in out.columns for c in BANDS):
+        others = pl.sum_horizontal([pl.col(c).fill_null(0) for c in BANDS[:3]])
+        out = out.with_columns(
+            pl.when(
+                pl.col("pct_over_18m").is_null()
+                & pl.col("avg_days_all").is_not_null()
+                & (others >= 0.99)
+            )
+            .then(0.0)
+            .otherwise(pl.col("pct_over_18m"))
+            .alias("pct_over_18m")
+        )
+    return out
+
+
+def edition_agreement(dr_editions: pl.DataFrame) -> pl.DataFrame:
+    """For each pair of consecutive editions and each kind of sheet: the unit-months both
+    report and the share on which average days are identical. After ``clean_editions`` every
+    pair should agree except 2025 against 2026."""
+    a = dr_editions.filter(pl.col("case_type") == "all").select(
+        "unit_type", "unit_key", "month", "source_year", "avg_days_all"
+    )
+    j = a.join(a, on=["unit_type", "unit_key", "month"], suffix="_later").filter(
+        (pl.col("source_year_later") == pl.col("source_year") + 1)
+        & pl.col("avg_days_all").is_not_null()
+        & pl.col("avg_days_all_later").is_not_null()
+    )
+    return (
+        j.group_by(
+            pl.col("source_year").alias("edition"),
+            pl.col("source_year_later").alias("next_edition"),
+            "unit_type",
+        )
+        .agg(
+            pl.len().alias("unit_months_shared"),
+            (pl.col("avg_days_all") == pl.col("avg_days_all_later"))
+            .mean()
+            .alias("share_identical"),
+            (pl.col("avg_days_all_later") - pl.col("avg_days_all"))
+            .mean()
+            .alias("mean_difference_days"),
+        )
+        .sort("edition", "unit_type")
+    )
 
 
 def _latest(df: pl.DataFrame, max_edition: int | None = None) -> pl.DataFrame:
@@ -83,7 +172,10 @@ def consistent_monthly(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> 
     (``case_type`` "all")."""
     reg = (pl.col("unit_type") == "region") & (pl.col("unit_key") != TORONTO_REGION)
     cr = _latest(cr_editions.filter((pl.col("case_type") == "all") & reg))
-    dr = _latest(dr_editions.filter((pl.col("case_type") == "all") & reg), MAX_DURATION_EDITION)
+    dr = _latest(
+        clean_editions(dr_editions).filter((pl.col("case_type") == "all") & reg),
+        MAX_DURATION_EDITION,
+    )
     counts = cr.group_by("month").agg(
         pl.len().alias("n_regions"), *[pl.col(c).sum().alias(c) for c in COUNTS]
     )
@@ -173,7 +265,7 @@ def courthouse_spread(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> p
         & ~pl.col("unit_key").is_in(list(TORONTO_COURTHOUSES))
     )
     cr = _latest(cr_editions.filter(keep)).select("unit_key", "month", "disposed")
-    dr = _latest(dr_editions.filter(keep), MAX_DURATION_EDITION).select(
+    dr = _latest(clean_editions(dr_editions).filter(keep), MAX_DURATION_EDITION).select(
         "unit_key", "month", "avg_days_all", "pct_over_18m"
     )
     d = cr.join(dr, on=["unit_key", "month"], how="left")
@@ -269,7 +361,10 @@ def edition_break(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> pl.Da
             .group_by("month")
             .agg(
                 *[
-                    ((pl.col(c) * pl.col("disposed")).sum() / pl.col("disposed").sum()).alias(c)
+                    (
+                        (pl.col(c) * pl.col("disposed")).filter(pl.col(c).is_not_null()).sum()
+                        / pl.col("disposed").filter(pl.col(c).is_not_null()).sum()
+                    ).alias(c)
                     for c in DURATION
                 ]
             )
@@ -281,4 +376,5 @@ def edition_break(dr_editions: pl.DataFrame, cr_editions: pl.DataFrame) -> pl.Da
         pl.col("measure").replace_strict(LABELS).alias("measure_label"),
         pl.lit(SCOPE).alias("scope"),
         (pl.col("edition_2026") / pl.col("edition_2025")).alias("ratio_2026_to_2025"),
+        pl.lit(BIAS).alias("bias_statement"),
     )

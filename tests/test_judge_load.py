@@ -34,16 +34,21 @@ def test_load_measures_are_fixed_on_the_hearing_day():
         ("FC", j, date(2016, 6, 15), 5, "T-4-15", "oral", False),  # heard 2016-06-10
         ("FC", j, date(2016, 6, 20), None, "T-5-15", "oral", False),  # no hearing date
         ("FC", "Associate Judge Other", date(2016, 6, 1), 3, "T-6-15", "oral", False),
+        # a later decision of the court: the 2016 hearings are then more than a year old
+        ("FC", j, date(2017, 12, 1), 2, "T-7-16", "oral", False),
     ]
     d = jl.decisions_with_load(_meta(rows)).sort("decision_date")
     assert "judges_line" not in d.columns
     assert d["court_series"].to_list() == ["FC: other", "FC: immigration", "FC: other"]
     # heard 2016-02-20: nothing issued in the year before; the matter heard 02-02 is waiting
-    assert d["prior12m"][0] == 0 and d["under_reserve"][0] == 1
-    # heard 2016-02-02: nothing else waiting
-    assert d["under_reserve"][1] == 0
+    assert d["prior12m"][0] == 0 and d["under_reserve"][0] == 1 and d["heard12m"][0] == 1
+    # heard 2016-02-02: nothing else waiting, nothing heard in the year before
+    assert d["under_reserve"][1] == 0 and d["heard12m"][1] == 0
     # heard 2016-06-10: the two 2016 decisions were issued in the year before; none waiting
-    assert d["prior12m"][2] == 2 and d["under_reserve"][2] == 0
+    assert d["prior12m"][2] == 2 and d["under_reserve"][2] == 0 and d["heard12m"][2] == 2
+    assert d["year"].to_list() == [2016, 2016, 2016]  # the year of the hearing
+    # the hearing of November 2017 is within a year of the court's last decision: left out
+    assert d.height == 3
 
 
 def _dec(n_judges: int, per_judge: int, slope: float, seed: int = 0) -> pl.DataFrame:
@@ -63,9 +68,9 @@ def _dec(n_judges: int, per_judge: int, slope: float, seed: int = 0) -> pl.DataF
                     "judge": f"TCC|J{j}",
                     "reserve_days": np.round(np.expm1(log_r)).astype(np.int64),
                     "prior12m": load.astype(np.float64),
+                    "heard12m": rng.integers(5, 40, per_judge).astype(np.float64),
                     "under_reserve": rng.integers(0, 12, per_judge).astype(np.float64),
                     "year": rng.integers(2015, 2020, per_judge),
-                    "career_years": 8.0,
                 }
             )
         )
@@ -74,7 +79,8 @@ def _dec(n_judges: int, per_judge: int, slope: float, seed: int = 0) -> pl.DataF
 
 def test_within_judge_estimate_recovers_a_planted_slope():
     slope = 0.02
-    w = jl.within_judge_table(_dec(12, 80, slope)).filter(pl.col("sample") == "all judges")
+    w = jl.within_judge_table(_dec(12, 80, slope))
+    assert "sample" not in w.columns  # no table for a subset of judges
     prior = w.filter(pl.col("load_measure") == "prior12m")
     assert prior["n_judges"][0] == 12 and prior["n_decisions"][0] == 960
     planted = 100 * (np.exp(slope * 10) - 1)  # about 22% per 10 decisions
@@ -93,3 +99,8 @@ def test_bins_withhold_small_judge_counts():
     assert "judge" not in b.columns
     full = jl.bins_table(_dec(8, 60, 0.02))
     assert full.filter(pl.col("n_judges") >= 5)["reserve_p50_days"].null_count() == 0
+
+
+def test_midrank_gives_ties_their_average_rank():
+    r = jl._midrank(np.array([5.0, 1.0, 5.0, 5.0, 2.0]))
+    assert r.tolist() == [4.0, 1.0, 4.0, 4.0, 2.0]

@@ -96,3 +96,95 @@ def test_courthouse_spread_needs_ten_courthouses():
     s = es.courthouse_spread(ch_dr, ch_cr)
     assert s.height == 18 and s["n_courthouses"].max() <= 3
     assert s["p50"].null_count() == s.height
+
+
+def test_clean_editions_repairs_labels_and_blank_zeros():
+    base = {
+        "case_type": "all",
+        "avg_days_all": 100.0,
+        "pct_under_10m": 0.9,
+        "pct_10_15m": 0.1,
+        "pct_15_18m": 0.0,
+    }
+    rows = [
+        # 2021 edition: region sheets labelled three months early; the province sheet is right
+        {
+            **base,
+            "unit_type": "region",
+            "unit_key": "east overview",
+            "month": "2019-10",
+            "source_year": 2021,
+            "pct_over_18m": 0.0,
+        },
+        {
+            **base,
+            "unit_type": "province",
+            "unit_key": "provincial overview",
+            "month": "2020-01",
+            "source_year": 2021,
+            "pct_over_18m": 0.0,
+        },
+        # 2023 edition: region and courthouse rows are not used
+        {
+            **base,
+            "unit_type": "courthouse",
+            "unit_key": "barrie",
+            "month": "2022-05",
+            "source_year": 2023,
+            "pct_over_18m": 0.0,
+        },
+        # a blank over-18-month share where the other bands already sum to one is a zero
+        {
+            **base,
+            "unit_type": "courthouse",
+            "unit_key": "barrie",
+            "month": "2023-05",
+            "source_year": 2024,
+            "pct_over_18m": None,
+        },
+        # ... but not where the bands do not sum to one
+        {
+            **base,
+            "unit_type": "courthouse",
+            "unit_key": "orillia",
+            "month": "2023-05",
+            "source_year": 2024,
+            "pct_over_18m": None,
+            "pct_under_10m": 0.5,
+        },
+    ]
+    out = es.clean_editions(pl.DataFrame(rows)).sort("source_year", "unit_key")
+    assert out.height == 4 and 2023 not in out["source_year"].to_list()
+    got = {
+        (r["source_year"], r["unit_key"]): (r["month"], r["pct_over_18m"]) for r in out.to_dicts()
+    }
+    assert got[(2021, "east overview")][0] == "2020-01"
+    assert got[(2021, "provincial overview")][0] == "2020-01"
+    assert got[(2024, "barrie")] == ("2023-05", 0.0) and got[(2024, "orillia")][1] is None
+
+
+def test_edition_agreement_flags_a_shifted_edition():
+    rows = []
+    for ed, months in (
+        (2020, ["2020-01", "2020-02", "2020-03"]),
+        (2021, ["2019-10", "2019-11", "2019-12"]),
+    ):
+        for i, m in enumerate(months):
+            rows.append(
+                {
+                    "case_type": "all",
+                    "unit_type": "region",
+                    "unit_key": "east overview",
+                    "month": m,
+                    "source_year": ed,
+                    "avg_days_all": 100.0 + i,
+                    "pct_under_10m": 1.0,
+                    "pct_10_15m": 0.0,
+                    "pct_15_18m": 0.0,
+                    "pct_over_18m": 0.0,
+                }
+            )
+    df = pl.DataFrame(rows)
+    assert es.edition_agreement(df).height == 0  # as labelled, the editions share no month
+    fixed = es.edition_agreement(es.clean_editions(df))
+    assert fixed["unit_months_shared"][0] == 3 and fixed["share_identical"][0] == 1.0

@@ -42,18 +42,19 @@ def test_panel_blanks_small_quarters_and_stale_vacancies():
             "supernumerary": [5] * len(months),
             "vacancies": [3] * len(months),
             "vacancy_rate": [3 / 33] * len(months),
-            # the last two quarters rest on a snapshot more than three months old
-            "months_since_snapshot": [0] * 18 + [4, 5, 6, 7, 8, 9],
+            # the last two quarters have no snapshot of their own
+            "months_since_snapshot": [0] * 18 + [1, 2, 3, 4, 5, 6],
         }
     )
     meta = pl.DataFrame(
         {
-            "court": ["FC"] * 45,
-            "decision_date": [date(2010, 2, 1)] * 25 + [date(2010, 5, 1)] * 20,
-            "file_numbers": ["IMM-1-10"] * 25 + ["T-1-10"] * 20,
-            "hearing_mode": ["oral"] * 45,
-            "hearing_after_decision": [False] * 45,
-            "reserve_days": list(range(25)) + [200] * 20,
+            "court": ["FC"] * 46,
+            # one decision in a later quarter: that quarter is in progress and is left out
+            "decision_date": [date(2010, 2, 1)] * 25 + [date(2010, 5, 1)] * 20 + [date(2010, 8, 1)],
+            "file_numbers": ["IMM-1-10"] * 25 + ["T-1-10"] * 21,
+            "hearing_mode": ["oral"] * 46,
+            "hearing_after_decision": [False] * 46,
+            "reserve_days": list(range(25)) + [200] * 21,
         }
     )
     p = rl.quarterly_panel(vac, meta, {})
@@ -66,8 +67,9 @@ def test_panel_blanks_small_quarters_and_stale_vacancies():
     assert imm["reserve_n"][0] == 25 and imm["reserve_n"][1] is None
     other = p.filter(pl.col("court_series") == "FC: other").sort("quarter")
     assert other["reserve_p50_days"][1] == 200
+    assert fc["reserve_n"][2] is None  # the unfinished quarter
     # a quarter with fewer than MIN_RESERVE_N decisions keeps its count but not its quantiles
-    small = rl.reserve_by_quarter(meta.head(5))
+    small = rl.reserve_by_quarter(pl.concat([meta.head(5), meta.tail(1)]))
     assert small["reserve_n"][0] == 5 and small["reserve_p50_days"][0] is None
 
 
@@ -103,3 +105,24 @@ def test_lag_profile_schema_and_pooled_row():
         "resource", "expected_sign_if_vacancies_delay"
     )
     assert dict(signs.unique().iter_rows()) == {"vacancy_rate": "+", "judges_in_office": "-"}
+
+
+def test_workload_rows_spanning_a_gap_keep_no_flows():
+    w = pl.DataFrame(
+        {
+            "period_end": ["2021-03-31", "2021-09-30"],
+            "commenced_q": [2500, 5200],
+            "dispositions_q": [1800, 4700],
+            "pending": [9000.0, 9500.0],
+            "W_days_disposal_rate": [200.0, 180.0],
+            "steady_state_ok": [True, True],
+            "identity_ok": [True, True],
+            "spans_gap": [False, True],
+        }
+    )
+    out = rl.workload_by_quarter({"FC": w}).sort("quarter")
+    assert out["commenced"].to_list() == [2500.0, None]
+    assert out["dispositions"].to_list() == [1800.0, None] and out["w_days"].to_list() == [
+        200.0,
+        None,
+    ]

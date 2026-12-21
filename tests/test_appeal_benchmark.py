@@ -52,6 +52,15 @@ def test_header_fields():
     w = ab.header_fields(BC_WRITTEN, "BCCA")
     assert w["written"] and w["hearing_last_date"] is None
     assert ab.header_fields(None, "BCCA")["hearing_last_date"] is None
+    # older British Columbia headers write the day first
+    old = BC.replace("May 1 and 2, 2019", "1 and 2 May 2019").replace("June 5, 2019", "5 June 2019")
+    assert ab.header_fields(old, "BCCA")["hearing_last_date"] == date(2019, 5, 2)
+    # the block stops at the next label, whatever it is called
+    odd = BC.replace("Place and Date of Judgment:", "Written Submissions Received:")
+    assert ab.header_fields(odd, "BCCA")["hearing_last_date"] == date(2019, 5, 2)
+    # a "heard" near the end of a text is not this appeal's hearing
+    late = NS + "x" * 6000 + "\nThe motion was heard on March 1, 2012.\n"
+    assert ab.header_fields(late, "NSCA")["hearing_last_date"] == date(2012, 2, 14)
 
 
 def test_by_court_year_counts_and_thresholds():
@@ -89,4 +98,9 @@ def test_by_court_year_counts_and_thresholds():
     assert bc["reserved_p50_days"] is None  # 14 reserved decisions is under the minimum of 20
     on = t.filter(pl.col("court") == "ONCA").row(0, named=True)
     assert on["usable"] and on["reserved_p50_days"] == 10 and on["same_day_share"] == 0
+    # written matters are left out of the reserve-time figures; many rejected dates: not usable
+    wr = onca.with_columns(pl.Series("written", [True] * 5 + [False] * 20))
+    assert ab.by_court_year(other, wr).filter(pl.col("court") == "ONCA")["n_with_reserve"][0] == 20
+    bad = onca.with_columns(pl.Series("reserve_days", [-3] * 3 + [10] * 22))
+    assert not ab.by_court_year(other, bad).filter(pl.col("court") == "ONCA")["usable"][0]
     assert on["court_name"] == "Ontario"
