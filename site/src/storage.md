@@ -4,7 +4,7 @@ title: Data storage
 
 # Data storage
 
-This page shows how much space the project's data takes up on the owner's computer, by source. Raw files are the responses as they were fetched, and processed files are the tables that the pipeline builds from them.
+This page shows how much space the project's data takes up on the owner's computer, by source. Raw files are the fetched files. Processed files are the tables that the pipeline builds from them.
 
 ```js
 const rows = await FileAttachment("review-data/storage_inventory.csv").csv({typed: true});
@@ -20,7 +20,7 @@ const day = rows[0].measured_on;
 const measured = new Date(day).toLocaleDateString("en-CA", {year: "numeric", month: "long", day: "numeric", timeZone: "UTC"});
 ```
 
-The data folder held **${size(total(rows, bytes))}** in ${count(total(rows, files))} files when it was measured on ${measured}.
+The data folder held ${size(total(rows, bytes))} in ${count(total(rows, files))} files when it was measured on ${measured}.
 
 ## By source
 
@@ -43,4 +43,4 @@ display(Inputs.table(other.map(d => ({Item: d.label, Files: files(d), Size: byte
 }));
 ```
 
-<p class="muted">Sizes are sums of file sizes in decimal units (1 GB is 1,000 million bytes), so they are not the space used on disk or in the backups. File counts include the small metadata file saved beside each fetched response, and therefore they are not counts of court files or decisions. The code repository and installed software are not included.</p>
+<p class="muted">Sizes are sums of file sizes in decimal units (1 GB is 1,000 million bytes), so they are not the space used on disk or in the backups. File counts include the small metadata file saved beside each fetched response. They are therefore not counts of court files or decisions. The code repository and installed software are not included.</p>

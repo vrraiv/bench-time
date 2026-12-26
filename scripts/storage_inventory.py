@@ -3,8 +3,8 @@
     uv run --no-sync python scripts/storage_inventory.py
 
 Writes site/src/review-data/storage_inventory.csv. The preview is built on GitHub, which cannot
-see data/, so the page shows this snapshot; rerun the script and then scripts/push_review_data.sh
-to refresh it. Only folder totals are written: no file names or contents.
+see data/, so the page shows this snapshot; scripts/push_review_data.sh
+reruns this script before it uploads. Only folder totals are written: no file names or contents.
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ import os
 from collections import defaultdict
 from pathlib import Path
 
+from courtdelay.common import paths
+
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
 OUT = ROOT / "site" / "src" / "review-data" / "storage_inventory.csv"
 
 # folder prefix under data/raw and data/processed -> label (names as on the Sources page)
@@ -81,9 +82,10 @@ def inventory(data: Path) -> list[dict]:
 
 
 def main() -> None:
-    rows = inventory(DATA)
-    if not rows:
-        raise SystemExit(f"nothing found under {DATA}")
+    data = paths.data_dir()
+    if not (data / "raw").is_dir():  # e.g. the automation worktree, which has no data of its own
+        raise SystemExit(f"no raw data under {data}; set COURTDELAY_DATA_DIR")
+    rows = inventory(data)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
