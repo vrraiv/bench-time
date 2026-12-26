@@ -16,6 +16,7 @@ export default {
     {name: "Open issues", path: "/open-issues"},
     {name: "Research log", path: "/research-log"},
     {name: "Methods", path: "/methods"},
+    {name: "Data storage", path: "/storage"},
     {name: "Sources & limitations", path: "/sources"}
   ],
   style: "style.css",
