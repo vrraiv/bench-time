@@ -185,6 +185,8 @@ def s10_recheck(client: Client, dockets: pl.DataFrame, k: int, run: _Run) -> Non
 def refresh_fc(client: Client, today: date, run: _Run, new_only: bool = False) -> None:
     p = paths.processed_dir() / "s10" / "dockets.parquet"
     dockets = pl.read_parquet(p)
+    if today.month == 1:  # files opened after December's last run still carry last year's number
+        s10_new_filings(client, dockets, today.year - 1, run)
     s10_new_filings(client, dockets, today.year, run)
     if not new_only:
         s10_recheck(client, dockets, week_slice(today), run)

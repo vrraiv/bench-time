@@ -88,6 +88,31 @@ def test_new_filings_skip_files_fetched_since_the_last_parse(monkeypatch):
     assert run.stats["new_files"] == 3 + 62  # T-50, T-61, T-62; no A file was known
 
 
+@pytest.mark.parametrize(
+    ("today", "years"),
+    [
+        (date(2026, 12, 27), [2026]),
+        (date(2027, 1, 3), [2026, 2027]),
+        (date(2027, 1, 31), [2026, 2027]),
+        (date(2027, 2, 7), [2027]),
+    ],
+)
+def test_january_runs_also_look_for_the_last_files_of_the_old_year(
+    tmp_path, monkeypatch, today, years
+):
+    (tmp_path / "s10").mkdir()
+    _dockets().write_parquet(tmp_path / "s10" / "dockets.parquet")
+    monkeypatch.setattr(refresh.paths, "processed_dir", lambda: tmp_path)
+    monkeypatch.setattr(s10, "STOP_AFTER_MISSES", 2)
+    monkeypatch.setattr(s10, "is_held", lambda s, n: False)
+    c = FakeFC(max_n=0)
+    refresh.refresh_fc(c, today, refresh._Run("fc", None), new_only=True)
+    asked = [nbr for _, nbr in c.calls]
+    want = {2026: ["A-8-26", "A-9-26", "T-41-26", "T-42-26"]}  # after the highest known number
+    want[2027] = ["A-1-27", "A-2-27", "T-1-27", "T-2-27"]  # nothing known yet
+    assert asked == [nbr for y in years for nbr in want[y]]
+
+
 def test_is_held_needs_a_real_file_and_its_entries(tmp_path, monkeypatch):
     import httpx
 
