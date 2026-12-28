@@ -143,13 +143,20 @@ def _s10_fetch(client: Client, s: s10.Stratum, n: int, run: _Run, *, known: bool
 
 
 def s10_new_filings(client: Client, dockets: pl.DataFrame, year: int, run: _Run) -> None:
-    """Probe upward from the highest known number of the current year, for A and T files."""
+    """Probe upward from the highest parsed number of the current year, for A and T files.
+
+    The table is parsed monthly, so files fetched since then are not in it: they are skipped if
+    the cache holds them, and only files not held before count as new."""
     for name, prefix, division in (("FCA", "A", "a"), ("FCT", "T", "t")):
         s = s10.Stratum(f"{name}-{year}", prefix, division, year, "census")
         known = dockets.filter((pl.col("prefix") == prefix) & (pl.col("docket_year") == year))
         n = int(known["number"].max() or 0) + 1
         misses = 0
         while misses < s10.STOP_AFTER_MISSES and not run.out_of_time():
+            if s10.is_held(s, n):
+                misses = 0
+                n += 1
+                continue
             r = _s10_fetch(client, s, n, run, known=False)
             if r is True:
                 misses = 0

@@ -89,6 +89,12 @@ def cdx_captures(client: Client, variant: str) -> list[dict]:
     return [dict(zip(header, r, strict=True)) for r in rows]
 
 
+def is_capture(timestamp: str):
+    """Tells whether an address is the capture taken at ``timestamp``. The Wayback Machine
+    sometimes redirects a capture to its nearest neighbour, which is a different month's page."""
+    return lambda final_url: f"/web/{timestamp}id_/" in final_url
+
+
 def fetch(client: Client) -> list[dict]:
     """Query CDX for every variant, then fetch each monthly capture (deduplicated by digest)
     plus the live page. Returns the capture list (also written to raw dir as captures.json)."""
@@ -104,7 +110,7 @@ def fetch(client: Client) -> list[dict]:
     for r in ordered:
         url = f"https://web.archive.org/web/{r['timestamp']}id_/{r['original']}"
         try:
-            resp = client.get(url, source=SOURCE)
+            resp = client.get(url, source=SOURCE, pinned=is_capture(r["timestamp"]))
             r["archive_url"], r["status"] = url, resp.status
             fetched += 1
         except FetchError as exc:

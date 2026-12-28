@@ -648,6 +648,15 @@ vacancies, 3 supernumeraries. Validation: grand_total = in_office + supernumerar
 and Ontario tables present in the latest snapshot. Caveats: the "as of" date is the page's own
 (first of month), captures are irregular, and pre-2015 page layouts name "Yukon Territory".
 Processed: `data/processed/s9/judges_snapshots.parquet`, `parse_failures.parquet`.
+**Redirected captures (found 2026-12-28).** The Wayback Machine sometimes answers a capture's address
+with a redirect to a neighbouring capture. On 2026-12-14 the captures of 2015-10-23 and 2019-07-22
+were answered with those of 2015-11-28 and 2019-08-28, which replaced the cached copies; two
+snapshot dates disappeared and the published monthly table filled October 2015 and July 2019 from
+the month before (FCA, July 2019: vacancy rate 15.4% instead of 7.7%). Both captures came back on
+2026-12-21 and the table with them. Captures are now fetched once and kept (`pinned` in
+`common/http.py`): a redirected answer never replaces a held copy, and a held copy that came from a
+redirect is asked for again. On 2026-12-28 three held copies were of that kind (2018-07-09,
+2024-05-09, 2024-12-03); their "as of" dates are the expected ones.
 
 **S2 (StatCan civil).** 35-10-0112 (1,020 Canada+Ontario rows) and 35-10-0114 (1,800 rows)
 downloaded and tidied; counts only, intended as denominators; not yet used in any estimate.

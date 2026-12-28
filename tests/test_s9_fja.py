@@ -38,3 +38,10 @@ def test_parse_live_layout():
 def test_parse_handles_missing_tables():
     snap = s9.parse_html("<html><body><p>AS OF MAY 1, 2010</p></body></html>")
     assert snap.error == "no tables" and snap.as_of == "2010-05-01"
+
+
+def test_is_capture_tells_a_neighbouring_capture_apart():
+    page = "http://www.fja-cmf.gc.ca/appointments-nominations/judges-juges-eng.aspx"
+    is_it = s9.is_capture("20151023011403")
+    assert is_it(f"https://web.archive.org/web/20151023011403id_/{page}")
+    assert not is_it(f"https://web.archive.org/web/20151128230716id_/{page}")
