@@ -270,3 +270,33 @@ def test_cached_outage_page_is_fetched_again(env):
     assert first.content == OUTAGE
     second = c.get("https://example.gc.ca/t.zip", source="s_test", transient=_not_zip)
     assert second.content.startswith(b"PK") and not second.from_cache
+
+
+def test_pinned_page_is_kept_when_the_site_redirects_to_another(env):
+    base = "https://example.gc.ca/web"
+    asked, redirect = [], False
+
+    def handler(request):
+        asked.append(request.url.path)
+        if redirect and request.url.path == "/web/1":
+            return httpx.Response(302, headers={"location": f"{base}/2"})
+        return httpx.Response(200, text=f"page {request.url.path[-1]}")
+
+    def is_page_1(final_url):
+        return final_url.endswith("/1")
+
+    c = make_client(handler, FakeClock())
+    c.refresh_tier1 = True
+    redirect = True
+    # nothing held yet: the neighbour is stored, and asked for again next time
+    assert c.get(f"{base}/1", source="s_test", pinned=is_page_1).text == "page 2"
+    # still redirected: refused, the held copy stays
+    with pytest.raises(http.FetchError, match="cached copy kept"):
+        c.get(f"{base}/1", source="s_test", pinned=is_page_1)
+    # the right page is back and replaces the neighbour
+    redirect = False
+    assert c.get(f"{base}/1", source="s_test", pinned=is_page_1).text == "page 1"
+    # from now on it is served from the cache, also under refresh_tier1
+    n, redirect = len(asked), True
+    r = c.get(f"{base}/1", source="s_test", pinned=is_page_1)
+    assert r.text == "page 1" and r.from_cache and len(asked) == n

@@ -36,7 +36,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from courtdelay.common import paths
-from courtdelay.common.http import Client, FetchError
+from courtdelay.common.http import Client, FetchError, cached_content
 from courtdelay.common.tribunal import irb_file_numbers
 
 log = logging.getLogger(__name__)
@@ -116,6 +116,18 @@ def _record_failure(s: Stratum, number: str, exc: Exception) -> None:
         raise CrawlAborted(
             f"{_consecutive_errors} consecutive request failures; last: {exc}"
         ) from exc
+
+
+def is_held(s: Stratum, n: int) -> bool:
+    """True if both answers for a real file are already in the cache (no request made)."""
+    params = {"division": s.division, "courtnumber": s.number(n)}
+    info = cached_content(ADDINFO, source=SOURCE, params=params)
+    try:
+        if info is None or not exists(json.loads(info)):
+            return False
+    except ValueError:
+        return False
+    return cached_content(ENTRIES, source=SOURCE, params=params) is not None
 
 
 def fetch_file(client: Client, s: Stratum, n: int) -> bool | None:

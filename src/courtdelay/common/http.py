@@ -189,6 +189,7 @@ class Client:
         vintage: str = "",
         refresh: bool = False,
         accept=None,
+        pinned=None,
         transient=None,
         attempts: int | None = None,
     ) -> Response:
@@ -201,6 +202,7 @@ class Client:
             vintage=vintage,
             refresh=refresh,
             accept=accept,
+            pinned=pinned,
             transient=transient,
             attempts=attempts,
         )
@@ -244,6 +246,7 @@ class Client:
         vintage: str = "",
         refresh: bool = False,
         accept=None,
+        pinned=None,
         transient=None,
         attempts: int | None = None,
     ) -> Response:
@@ -255,7 +258,13 @@ class Client:
         ``transient(content, content_type)`` marks a 2xx body as a temporary failure (e.g. a
         site's "currently unavailable" page served with status 200). Such a body is never cached:
         it is logged to the manifest, retried like a 5xx up to ``attempts`` times, and then
-        raises FetchError, leaving any earlier cached copy untouched."""
+        raises FetchError, leaving any earlier cached copy untouched.
+
+        ``pinned(final_url)`` is for a page that never changes (an archived capture): it says
+        whether the address the answer came from is the page that was asked for. A cached copy
+        that passes is always served, also under ``refresh_tier1``. A cached copy that fails (the
+        site had redirected to another page) is requested again, and an answer that fails never
+        replaces a cached copy."""
         refresh = refresh or (self.refresh_tier1 and tier == 1)
         if params:
             url = str(httpx.URL(url, params=params))
@@ -263,6 +272,8 @@ class Client:
         key = self._cache_key(method, url, body, vintage)
         raw = paths.raw_dir(source)
         meta_path = raw / f"{key}.meta.json"
+        if pinned is not None and meta_path.exists():
+            refresh = not pinned(json.loads(meta_path.read_text()).get("final_url", url))
         if not refresh and meta_path.exists():
             meta = json.loads(meta_path.read_text())
             data_path = raw / meta["file"]
@@ -298,6 +309,7 @@ class Client:
             key,
             meta_path,
             accept=accept,
+            pinned=pinned,
             transient=transient,
             attempts=attempts,
         )
@@ -436,6 +448,7 @@ class Client:
         key: str,
         meta_path: Path,
         accept=None,
+        pinned=None,
         transient=None,
         attempts: int | None = None,
     ) -> Response:
@@ -483,6 +496,8 @@ class Client:
                     continue
                 raise FetchError(url, resp.status_code, f"outage page after {attempts} attempts")
             rejected = ok and accept is not None and not accept(content)
+            if ok and pinned is not None and not pinned(str(resp.url)):
+                rejected = True
             if had_good_copy and (not ok or rejected):
                 # keep the earlier good copy; record the attempt and let the caller decide
                 self._log_manifest(
@@ -557,6 +572,19 @@ class Client:
         mp = self._manifest or paths.manifest_path()
         with mp.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def cached_content(url: str, *, source: str, params: dict | None = None) -> bytes | None:
+    """The cached body of a good (2xx) GET answer, or None. Makes no request."""
+    if params:
+        url = str(httpx.URL(url, params=params))
+    raw = paths.raw_dir(source)
+    meta_path = raw / f"{Client._cache_key('GET', url, None, '')}.meta.json"
+    if not meta_path.exists():
+        return None
+    meta = json.loads(meta_path.read_text())
+    path = raw / meta["file"]
+    return path.read_bytes() if 200 <= meta["status"] < 300 and path.exists() else None
 
 
 def robots_txt(client: Client, url: str, *, source: str = "robots") -> str | None:

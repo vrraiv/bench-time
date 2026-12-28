@@ -64,6 +64,7 @@ def test_slices_are_stable_and_cover_everything():
 
 def test_new_filings_start_after_the_highest_known_number(monkeypatch):
     monkeypatch.setattr(s10, "STOP_AFTER_MISSES", 5)
+    monkeypatch.setattr(s10, "is_held", lambda s, n: False)
     c = FakeFC(max_n=43)
     run = refresh._Run("fc", None)
     refresh.s10_new_filings(c, _dockets(), 2026, run)
@@ -72,6 +73,65 @@ def test_new_filings_start_after_the_highest_known_number(monkeypatch):
     # A files: only A-7-26 known, so probing starts at 8
     assert [n for u, n in c.calls if u == s10.ADDINFO and n.startswith("A-")][0] == "A-8-26"
     assert run.stats["new_files"] == 3 + 36  # T-41..43 and A-8..43
+
+
+def test_new_filings_skip_files_fetched_since_the_last_parse(monkeypatch):
+    monkeypatch.setattr(s10, "STOP_AFTER_MISSES", 5)
+    # T-41 to T-60 were fetched in earlier weeks, except T-50, whose request had failed
+    held = {("T", n) for n in range(41, 61) if n != 50}
+    monkeypatch.setattr(s10, "is_held", lambda s, n: (s.prefix, n) in held)
+    c = FakeFC(max_n=62)
+    run = refresh._Run("fc", None)
+    refresh.s10_new_filings(c, _dockets().filter(pl.col("prefix") == "T"), 2026, run)
+    t_probes = [nbr for url, nbr in c.calls if url == s10.ADDINFO and nbr.startswith("T-")]
+    assert t_probes == [f"T-{n}-26" for n in (50, 61, 62, 63, 64, 65, 66, 67)]
+    assert run.stats["new_files"] == 3 + 62  # T-50, T-61, T-62; no A file was known
+
+
+@pytest.mark.parametrize(
+    ("today", "years"),
+    [
+        (date(2026, 12, 27), [2026]),
+        (date(2027, 1, 3), [2026, 2027]),
+        (date(2027, 1, 31), [2026, 2027]),
+        (date(2027, 2, 7), [2027]),
+    ],
+)
+def test_january_runs_also_look_for_the_last_files_of_the_old_year(
+    tmp_path, monkeypatch, today, years
+):
+    (tmp_path / "s10").mkdir()
+    _dockets().write_parquet(tmp_path / "s10" / "dockets.parquet")
+    monkeypatch.setattr(refresh.paths, "processed_dir", lambda: tmp_path)
+    monkeypatch.setattr(s10, "STOP_AFTER_MISSES", 2)
+    monkeypatch.setattr(s10, "is_held", lambda s, n: False)
+    c = FakeFC(max_n=0)
+    refresh.refresh_fc(c, today, refresh._Run("fc", None), new_only=True)
+    asked = [nbr for _, nbr in c.calls]
+    want = {2026: ["A-8-26", "A-9-26", "T-41-26", "T-42-26"]}  # after the highest known number
+    want[2027] = ["A-1-27", "A-2-27", "T-1-27", "T-2-27"]  # nothing known yet
+    assert asked == [nbr for y in years for nbr in want[y]]
+
+
+def test_is_held_needs_a_real_file_and_its_entries(tmp_path, monkeypatch):
+    import httpx
+
+    from courtdelay.common import http
+
+    monkeypatch.setenv("COURTDELAY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("COURTDELAY_CONTACT", "test")
+
+    def handler(req):
+        n = int(req.url.params["courtnumber"].split("-")[1])
+        if n == 3 and "proceedingQueriesRE" in req.url.path:
+            return httpx.Response(404)
+        return httpx.Response(200, json={"data": [{"x": 1}] if n != 2 else []})
+
+    s = s10.Stratum("FCT-2026", "T", "t", 2026, "census")
+    with http.Client(transport=httpx.MockTransport(handler), sleep=lambda _: None) as c:
+        for n in (1, 2, 3):  # a file, no such file, a file whose entries failed
+            refresh._s10_fetch(c, s, n, refresh._Run("fc", None), known=False)
+    assert [s10.is_held(s, n) for n in (1, 2, 3, 4)] == [True, False, False, False]
 
 
 def test_recheck_takes_only_open_files_in_this_slice_and_skips_registrations():
